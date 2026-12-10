@@ -1,0 +1,2211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PrivateLedger</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    background: #f6f4ee;
+    color: #1b2420;
+  }
+  button { font: inherit; cursor: pointer; border: none; background: none; color: inherit; }
+  input { font: inherit; }
+  .num { font-variant-numeric: tabular-nums; }
+  .serif { font-family: Georgia, "Times New Roman", serif; }
+
+  /* Tooltip */
+  .chart-tooltip {
+    position: fixed; pointer-events: none; z-index: 300;
+    padding: 9px 12px; border-radius: 8px; font-size: 12px; line-height: 1.45;
+    background: #132823; color: #f6f4ee; border: 1px solid rgba(255,255,255,0.14);
+    box-shadow: 0 10px 28px rgba(19,40,35,0.32); opacity: 0; transition: opacity 0.12s ease;
+    max-width: 250px;
+  }
+  .chart-tooltip.visible { opacity: 1; }
+  .chart-tooltip .tt-title { font-weight: 600; margin-bottom: 4px; color: #b7ccc5; }
+  .chart-tooltip .tt-row { display: flex; justify-content: space-between; gap: 14px; }
+
+  /* Masthead */
+  .masthead {
+    position: sticky; top: 0; z-index: 80;
+    background: rgba(255,255,255,0.96); backdrop-filter: blur(8px);
+    border-bottom: 1px solid #e4dfd3;
+    padding: 0 28px; display: flex; align-items: center; justify-content: space-between;
+    height: 58px; gap: 16px;
+  }
+  .brand-title { font-family: Georgia, "Times New Roman", serif; font-size: 20px; font-weight: 700; color: #133c35; letter-spacing: -0.02em; }
+  .nav-tabs { display: flex; gap: 6px; height: 100%; }
+  .nav-tab {
+    padding: 0 13px; font-size: 13px; font-weight: 500; color: #5b6661;
+    border-bottom: 2px solid transparent; display: inline-flex; align-items: center;
+  }
+  .nav-tab:hover { color: #133c35; }
+  .nav-tab.active { color: #133c35; border-bottom-color: #133c35; font-weight: 600; }
+  .head-right { display: flex; align-items: center; gap: 9px; }
+  .pill-btn {
+    padding: 6px 13px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    border: 1px solid #d5cfc1; background: #faf8f3; color: #1b2420;
+  }
+  .pill-btn:hover { border-color: #133c35; }
+  .pill-btn.primary { background: #133c35; color: #ffffff; border-color: #133c35; }
+  .pill-btn.privacy-on { background: #eaf3f0; color: #133c35; border-color: #133c35; }
+  .masked { letter-spacing: 0.08em; color: #7b8681 !important; font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-weight: 600; }
+  .seg { display: inline-flex; background: #f1eee6; border: 1px solid #dfd9cb; border-radius: 8px; padding: 2px; }
+  .seg button { padding: 4px 10px; border-radius: 6px; font-size: 11.5px; font-weight: 600; color: #4b5752; }
+  .seg button.active { background: #133c35; color: #ffffff; }
+
+  /* Main Container */
+  .container { max-width: 1240px; margin: 0 auto; padding: 24px 24px 56px; display: flex; flex-direction: column; gap: 18px; }
+
+  /* Hero Row */
+  .hero-row {
+    display: grid; grid-template-columns: 1.25fr 1fr; gap: 20px; align-items: center;
+    padding-bottom: 18px; border-bottom: 1px solid #e2ddd0;
+  }
+  .big-num { font-family: Georgia, "Times New Roman", serif; font-size: 42px; font-weight: 700; color: #122924; letter-spacing: -0.03em; line-height: 1.08; }
+  .kpi-trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 11px; }
+  .kpi-box { background: #ffffff; border: 1px solid #e5e0d4; border-radius: 12px; padding: 13px 14px; }
+  .kpi-box .k-lbl { font-size: 11px; color: #67726c; font-weight: 600; }
+  .kpi-box .k-val { font-size: 19px; font-weight: 700; color: #162622; margin-top: 4px; }
+  .kpi-box .k-delta { font-size: 11.5px; color: #12614d; margin-top: 3px; font-weight: 600; }
+
+  /* Sheets & Grids */
+  .sheet {
+    background: #ffffff; border: 1px solid #e5e0d4; border-radius: 14px; padding: 19px 21px;
+    box-shadow: 0 1px 6px rgba(20, 35, 30, 0.03);
+    display: flex; flex-direction: column;
+  }
+  .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 13px; flex-wrap: wrap; }
+  .sheet-title { font-family: Georgia, "Times New Roman", serif; font-size: 17px; font-weight: 700; color: #132823; }
+  .legend-inline { display: flex; gap: 11px; flex-wrap: wrap; font-size: 11.5px; color: #5b6661; }
+  .legend-dot { display: inline-block; width: 8px; height: 8px; border-radius: 99px; margin-right: 5px; vertical-align: middle; }
+
+  .row-core { display: grid; grid-template-columns: 1.55fr 1fr 0.85fr; gap: 18px; align-items: stretch; }
+  .row-two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: stretch; }
+  .row-three { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 18px; align-items: stretch; }
+
+  /* Summary Box */
+  .summary-list { display: flex; flex-direction: column; gap: 9px; font-size: 13px; }
+  .summary-row { display: flex; justify-content: space-between; align-items: baseline; }
+  .summary-divider { padding-top: 9px; border-top: 1px solid #ebe6db; }
+  .summary-net {
+    margin-top: auto; padding-top: 11px; border-top: 1px solid #e2ddd0;
+    display: flex; justify-content: space-between; align-items: baseline;
+  }
+
+  /* Stacked Bars & Progress */
+  .stack-bar { display: flex; height: 12px; border-radius: 99px; overflow: hidden; background: #eae6dc; gap: 2px; margin-bottom: 14px; }
+  .stack-seg { height: 100%; }
+  .prog-row { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+  .prog-row:last-child { margin-bottom: 0; }
+  .prog-top { display: flex; justify-content: space-between; font-size: 12.5px; }
+  .prog-track { height: 7px; border-radius: 99px; background: #eae6dc; overflow: hidden; }
+  .prog-fill { height: 100%; border-radius: 99px; background: #133c35; }
+
+  /* Spending Rows */
+  .spend-row {
+    display: flex; flex-direction: column; gap: 5px; padding: 7px 9px; border-radius: 9px;
+    cursor: pointer; transition: background 0.12s;
+  }
+  .spend-row:hover { background: #faf8f3; }
+  .spend-row.active { background: #eaf3f0; outline: 1px solid #b6d6cc; }
+  .drift-pill { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 99px; }
+  .drift-up { background: #fdecec; color: #a62c2b; }
+  .drift-down { background: #e2f5ee; color: #12614d; }
+
+  /* Accounts Grid (8 cards = 4x2 on desktop) */
+  .acct-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .acct-card {
+    background: #faf8f3; border: 1px solid #e6e0d3; border-radius: 12px; padding: 13px 15px;
+    display: flex; flex-direction: column; gap: 8px; cursor: pointer;
+    transition: border-color 0.14s, background 0.14s;
+  }
+  .acct-card:hover { border-color: #133c35; background: #ffffff; }
+  .acct-card.active { border-color: #133c35; background: #eef6f3; box-shadow: inset 0 0 0 1px #133c35; }
+  .acct-top { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+  .acct-name { font-size: 13px; font-weight: 700; color: #133c35; }
+  .acct-mask { font-size: 11.5px; color: #6b7570; font-weight: 500; }
+  .acct-bal { font-size: 20px; font-weight: 700; color: #122924; letter-spacing: -0.02em; }
+  .acct-foot { display: flex; justify-content: space-between; font-size: 11px; color: #5b6661; border-top: 1px solid #e8e3d7; padding-top: 7px; }
+
+  /* Account Activity Table */
+  .ledger-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .ledger-table th {
+    text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em;
+    color: #6b7570; padding: 8px 10px; border-bottom: 1px solid #e4dfd3; font-weight: 600;
+  }
+  .ledger-table td { padding: 9.5px 10px; border-bottom: 1px solid #efece4; color: #1b2420; }
+  .ledger-table tbody tr:hover { background: #faf8f3; }
+  .ledger-table tr:last-child td { border-bottom: none; }
+  .cat-tag {
+    display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 11px;
+    background: #eef4f1; color: #133c35; font-weight: 500;
+  }
+  .search-input {
+    padding: 6px 11px; border-radius: 8px; border: 1px solid #d5cfc1;
+    background: #ffffff; color: #1b2420; font-size: 12.5px; width: 220px;
+  }
+
+  /* Modal */
+  .modal-backdrop {
+    position: fixed; inset: 0; z-index: 250; background: rgba(19, 40, 35, 0.55);
+    backdrop-filter: blur(4px); display: none; align-items: center; justify-content: center; padding: 20px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal-card {
+    width: 100%; max-width: 520px; border-radius: 14px; background: #ffffff; color: #1b2420;
+    border: 1px solid #e2ddd0; box-shadow: 0 24px 64px rgba(19,40,35,0.28); overflow: hidden;
+  }
+  .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 15px 20px; border-bottom: 1px solid #ebe6db; }
+  .modal-body { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; font-size: 13px; }
+  .dropzone {
+    border: 1.5px dashed #c8c1b1; border-radius: 11px; padding: 22px 16px; text-align: center;
+    background: #faf8f3; cursor: pointer;
+  }
+  .dropzone:hover { border-color: #133c35; background: #eef5f2; }
+  .skill-box {
+    background: #132823; border-radius: 9px; padding: 11px 13px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: #cde0da; line-height: 1.5;
+  }
+  .modal-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 12px 20px; border-top: 1px solid #ebe6db; background: #faf8f3; }
+
+  /* Page switching */
+  .page-view { display: none; }
+  .page-view.active { display: flex; flex-direction: column; gap: 18px; }
+
+  /* Income Page Styles */
+  .est-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 18px; align-items: stretch; }
+  .wf-row { display: grid; grid-template-columns: 152px 1fr 122px; align-items: center; gap: 10px; padding: 5.5px 0; font-size: 12.5px; }
+  .wf-track { position: relative; height: 16px; background: #f3f0e8; border-radius: 5px; overflow: hidden; }
+  .wf-bar { position: absolute; top: 0; bottom: 0; border-radius: 5px; }
+  .fica-strip {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+    padding: 10px 12px; border-radius: 9px; background: #faf8f3; border: 1px solid #e8e3d7;
+    font-size: 12.5px; margin-top: 10px;
+  }
+  .paystub-row { cursor: pointer; }
+  .paystub-row.selected td { background: #eef6f3; }
+
+  /* Data Editor Styles */
+  .ed-input {
+    padding: 5px 8px; border-radius: 7px; border: 1px solid #d7d0c2;
+    background: #ffffff; color: #122924; font-size: 12.5px; font-weight: 600;
+  }
+  .ed-input:focus { outline: none; border-color: #133c35; box-shadow: 0 0 0 2px rgba(19,60,53,0.10); }
+  .ed-input.sm { width: 78px; text-align: right; padding: 4px 5px; font-size: 11.5px; }
+  .ed-input.xs { width: 62px; text-align: right; padding: 4px 5px; font-size: 11.5px; }
+  .table-scroll { width: 100%; overflow-x: auto; }
+  .ed-grid-5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  .ed-select {
+    padding: 5px 8px; border-radius: 7px; border: 1px solid #d7d0c2;
+    background: #ffffff; color: #122924; font-size: 12px; font-weight: 600;
+  }
+  .ed-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 12px 16px; border-radius: 12px; background: #ffffff; border: 1px solid #e5e0d4;
+  }
+  .ed-grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .ed-field { display: flex; flex-direction: column; gap: 4px; }
+  .ed-field label { font-size: 11px; font-weight: 600; color: #67726c; }
+  .rate-month-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
+  .rate-cell {
+    background: #faf8f3; border: 1px solid #e6e0d3; border-radius: 10px; padding: 9px 10px;
+    display: flex; flex-direction: column; gap: 5px;
+  }
+  .rate-cell.override { background: #eef6f3; border-color: #9ec5b9; }
+  .status-badge { display: inline-block; padding: 2px 7px; border-radius: 99px; font-size: 10.5px; font-weight: 600; }
+  .status-actual { background: #e2f5ee; color: #12614d; }
+  .status-est { background: #f3efe4; color: #7a6a3f; }
+  .flow-expense { background: #f1eee6; color: #36453f; }
+  .flow-investment { background: #e2f5ee; color: #133c35; border: 1px solid #9ec5b9; }
+  .flow-transfer { background: #eef0f3; color: #525d6b; }
+  .flow-income { background: #dff3ea; color: #0f5c47; }
+  .flow-custom { background: #f3efe4; color: #6e5520; border: 1px solid #dfd3b4; }
+  .chip-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .type-chip {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px;
+    font-size: 11.5px; font-weight: 600;
+  }
+  .inline-add { display: flex; gap: 6px; margin-top: 8px; }
+  .inline-add input { flex: 1; min-width: 0; padding: 4px 8px; font-size: 11.5px; }
+  .rollup-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .rollup-card { background: #faf8f3; border: 1px solid #e6e0d3; border-radius: 10px; padding: 11px 13px; }
+  .rollup-chip {
+    display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 99px;
+    background: #ffffff; border: 1px solid #e2ddd0; font-size: 11px; color: #2b3833; margin: 3px 4px 0 0;
+  }
+  .btn-del { color: #a62c2b; font-size: 12px; font-weight: 600; padding: 3px 7px; border-radius: 6px; }
+  .btn-del:hover { background: #fdecec; }
+
+  @media (max-width: 1100px) {
+    .hero-row, .row-core, .row-two, .row-three, .est-grid { grid-template-columns: 1fr; }
+    .acct-grid, .ed-grid-4, .ed-grid-5, .rollup-grid { grid-template-columns: repeat(2, 1fr); }
+    .rate-month-grid { grid-template-columns: repeat(3, 1fr); }
+  }
+  @media (max-width: 640px) {
+    .kpi-trio, .acct-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<div id="tooltip" class="chart-tooltip"></div>
+
+<header class="masthead">
+  <span class="brand-title">PrivateLedger</span>
+  <nav class="nav-tabs" id="nav-tabs">
+    <button class="nav-tab" data-nav="overview">Overview</button>
+    <button class="nav-tab" data-nav="income">Income</button>
+    <button class="nav-tab active" data-nav="data">Data</button>
+    <button class="nav-tab" data-nav="accounts">Accounts</button>
+    <button class="nav-tab" data-nav="activity">Activity</button>
+  </nav>
+  <div class="head-right">
+    <button class="pill-btn" id="privacy-toggle" onclick="togglePrivacy()">Hide Amounts</button>
+    <button class="pill-btn primary" onclick="openImportModal()">Import Statement</button>
+  </div>
+</header>
+
+<main class="container">
+  <!-- ===============================================================
+       PAGE 1: OVERVIEW
+       =============================================================== -->
+  <div id="page-overview" class="page-view">
+  <!-- Hero Row -->
+  <section class="hero-row" id="sec-overview">
+    <div>
+      <div style="font-size:12px;font-weight:600;color:#67726c;">Net Worth · Nov 30, 2026</div>
+      <div class="big-num num" id="hero-nw">$442,180.42</div>
+      <div style="margin-top:6px;font-size:13.5px;color:#12614d;font-weight:600;" id="hero-delta">+$54,680.18 (+14.1%) past 12 months</div>
+    </div>
+    <div class="kpi-trio">
+      <div class="kpi-box">
+        <div class="k-lbl">Cash</div>
+        <div class="k-val num" id="kpi-cash">$86,480</div>
+        <div class="k-delta">3.62% Blended APY</div>
+      </div>
+      <div class="kpi-box">
+        <div class="k-lbl">Brokerage</div>
+        <div class="k-val num" id="kpi-brok">$143,200</div>
+        <div class="k-delta" id="kpi-brok-delta">+$18,920 YTD</div>
+      </div>
+      <div class="kpi-box">
+        <div class="k-lbl">Retirement &amp; HSA</div>
+        <div class="k-val num" id="kpi-ret">$212,500</div>
+        <div class="k-delta" id="kpi-ret-delta">+$27,440 YTD</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Row 1: Net Worth History + Asset Mix + Summary -->
+  <section class="row-core">
+    <div class="sheet">
+      <div class="sheet-head">
+        <div class="sheet-title">Net Worth History</div>
+        <div class="seg" id="range-seg">
+          <button data-range="6">6M</button>
+          <button data-range="12">1Y</button>
+          <button data-range="24" class="active">2Y</button>
+        </div>
+      </div>
+      <div id="nw-chart" style="width:100%;height:215px;"></div>
+    </div>
+
+    <div class="sheet">
+      <div class="sheet-head">
+        <div class="sheet-title">Asset Mix</div>
+        <span class="num" id="asset-mix-total" style="font-size:13px;font-weight:700;color:#133c35;">$442,180</span>
+      </div>
+      <div id="asset-donut" style="display:flex;flex-direction:column;align-items:center;gap:14px;flex:1;justify-content:center;"></div>
+    </div>
+
+    <div class="sheet">
+      <div class="sheet-head">
+        <div class="sheet-title">Summary</div>
+        <span style="font-size:12px;color:#6b7570;font-weight:600;">Nov 2026</span>
+      </div>
+      <div class="summary-list">
+        <div class="summary-row"><span style="color:#5b6661;">Principal 401(k)</span><strong class="num" id="sum-401k">$148,400.00</strong></div>
+        <div class="summary-row"><span style="color:#5b6661;">Vanguard Roth + HSA</span><strong class="num" id="sum-taxfree">$64,100.00</strong></div>
+        <div class="summary-row"><span style="color:#5b6661;">Brokerages</span><strong class="num" id="sum-brok">$143,200.00</strong></div>
+        <div class="summary-row"><span style="color:#5b6661;">Cash &amp; Savings</span><strong class="num" id="sum-cash">$86,480.42</strong></div>
+        <div class="summary-row summary-divider"><span style="color:#5b6661;">2026 YTD Saved</span><strong class="num" id="sum-saved" style="color:#12614d;">+$44,120.00</strong></div>
+        <div class="summary-row"><span style="color:#5b6661;">Avg. Savings Rate</span><strong class="num">35.8%</strong></div>
+      </div>
+      <div class="summary-net">
+        <span style="font-size:12.5px;font-weight:700;color:#133c35;">Total</span>
+        <strong class="serif num" id="sum-nw" style="font-size:17px;color:#122924;">$442,180.42</strong>
+      </div>
+    </div>
+  </section>
+
+  <!-- Row 2: Managed vs. Self-Directed Returns + Contributions vs. Market Growth -->
+  <section class="row-two" id="sec-analytics">
+    <div class="sheet">
+      <div class="sheet-head">
+        <div class="sheet-title">Managed vs. Self-Directed Returns</div>
+        <div class="legend-inline">
+          <span><span class="legend-dot" style="background:#133c35;"></span>Robinhood</span>
+          <span><span class="legend-dot" style="background:#c29d47;"></span>Chase Managed</span>
+          <span><span class="legend-dot" style="background:#2f7d6d;"></span>Vanguard Roth</span>
+          <span><span class="legend-dot" style="background:#7a938b;"></span>Principal 401k</span>
+        </div>
+      </div>
+      <div id="perf-chart" style="width:100%;height:205px;"></div>
+    </div>
+
+    <div class="sheet">
+      <div class="sheet-head">
+        <div class="sheet-title">Contributions vs. Market Growth</div>
+        <div class="legend-inline">
+          <span><span class="legend-dot" style="background:#133c35;"></span>Market Gains</span>
+          <span><span class="legend-dot" style="background:#9eb5ad;"></span>Contributed</span>
+        </div>
+      </div>
+      <div id="growth-chart" style="width:100%;height:205px;"></div>
+    </div>
+  </section>
+
+  <!-- Row 3: Tax Buckets + Contribution Caps + Cash & Yield Split -->
+  <section class="row-three">
+    <div class="sheet">
+      <div class="sheet-head">
+        <div class="sheet-title">Tax Buckets</div>
+        <span style="font-size:12px;color:#6b7570;font-weight:600;">3 Tiers</span>
+      </div>
+      <div id="tax-buckets"></div>
+    </div>
+
+    <div class="sheet">
+      <div class="sheet-head">
+        <div class="sheet-title">2026 Contribution Caps</div>
+        <span class="num" style="font-size:12px;color:#12614d;font-weight:700;">95.4% Funded</span>
+      </div>
+      <div id="cap-progress"></div>
+    </div>
+
+    <div class="sheet">
+      <div class="sheet-head">
+        <div class="sheet-title">Cash &amp; Yield Split</div>
+        <span class="num" style="font-size:12px;color:#133c35;font-weight:700;">13.8 mo runway</span>
+      </div>
+      <div id="cash-split"></div>
+    </div>
+  </section>
+
+  <!-- Row 4: Monthly Cash Flow & Savings Rate + Spending Trends -->
+  <section class="row-two">
+    <div class="sheet">
+      <div class="sheet-head">
+        <div class="sheet-title">Monthly Cash Flow &amp; Savings Rate</div>
+        <div class="legend-inline">
+          <span><span class="legend-dot" style="background:#133c35;"></span>Inflows</span>
+          <span><span class="legend-dot" style="background:#c7bfb0;"></span>Outflows</span>
+          <span><span class="legend-dot" style="background:#c29d47;"></span>Savings %</span>
+        </div>
+      </div>
+      <div id="cashflow-chart" style="width:100%;height:215px;"></div>
+    </div>
+
+    <div class="sheet">
+      <div class="sheet-head">
+        <div class="sheet-title">Spending Trends</div>
+        <button class="pill-btn" id="cat-reset" style="display:none;padding:3px 10px;font-size:11px;" onclick="selectCategory(null)">All Categories</button>
+      </div>
+      <div id="spending-trends" style="display:flex;flex-direction:column;gap:4px;"></div>
+    </div>
+  </section>
+
+  <!-- Row 5: Your Exact 8 Accounts -->
+  <section class="sheet" id="sec-accounts">
+    <div class="sheet-head">
+      <div class="sheet-title">Accounts</div>
+      <button class="pill-btn" id="acct-reset" style="display:none;" onclick="selectAcct(null)">All Accounts</button>
+    </div>
+    <div class="acct-grid" id="acct-grid"></div>
+  </section>
+
+  <!-- Row 6: Account Activity -->
+  <section class="sheet" id="sec-activity">
+    <div class="sheet-head">
+      <div class="sheet-title" id="tx-title">Account Activity</div>
+      <input id="tx-search" class="search-input" type="text" placeholder="Search transactions..." oninput="render()" />
+    </div>
+    <table class="ledger-table">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Description</th>
+          <th>Account</th>
+          <th>Category</th>
+          <th style="text-align:right;">Amount</th>
+          <th style="text-align:right;">Balance</th>
+        </tr>
+      </thead>
+      <tbody id="tx-body"></tbody>
+    </table>
+  </section>
+  </div><!-- /page-overview -->
+
+  <!-- ===============================================================
+       PAGE 2: INCOME (Paycheck-Driven Actuals + Annualized Estimates)
+       =============================================================== -->
+  <div id="page-income" class="page-view">
+    <section class="hero-row">
+      <div>
+        <div style="font-size:12px;font-weight:600;color:#67726c;" id="inc-hero-lbl">2026 YTD Gross Income · 24 Paychecks + Bonus</div>
+        <div class="big-num num" id="inc-hero-gross">$180,295.00</div>
+        <div style="margin-top:6px;font-size:13.5px;color:#12614d;font-weight:600;" id="inc-hero-est">Est. Full-Year: $193,995.00 · 58.9% Net Take-Home</div>
+      </div>
+      <div class="kpi-trio">
+        <div class="kpi-box">
+          <div class="k-lbl">YTD Net Pay</div>
+          <div class="k-val num" id="inc-kpi-net">$106,195</div>
+          <div class="k-delta" id="inc-kpi-net-pct">58.9% of gross</div>
+        </div>
+        <div class="kpi-box">
+          <div class="k-lbl">YTD Taxes Paid</div>
+          <div class="k-val num" id="inc-kpi-tax">$48,180</div>
+          <div class="k-delta" id="inc-kpi-tax-pct" style="color:#a62c2b;">26.7% effective</div>
+        </div>
+        <div class="kpi-box">
+          <div class="k-lbl">YTD FICA</div>
+          <div class="k-val num" id="inc-kpi-fica">$13,440</div>
+          <div class="k-delta" id="inc-kpi-fica-pct">7.5% (SS + Med)</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Row 1: Paycheck Waterfall + Actual Taxes & FICA Breakdown -->
+    <section class="est-grid">
+      <div class="sheet">
+        <div class="sheet-head">
+          <div class="sheet-title" id="inc-wf-title">Gross to Net Breakdown</div>
+          <div class="seg" id="inc-mode-seg">
+            <button data-m="ytd" class="active">YTD Actual</button>
+            <button data-m="est">Est. Full Year</button>
+            <button data-m="stub">Selected Paycheck</button>
+          </div>
+        </div>
+        <div id="income-waterfall"></div>
+      </div>
+
+      <div class="sheet">
+        <div class="sheet-head">
+          <div class="sheet-title">Taxes Withheld &amp; FICA</div>
+          <span class="num" id="inc-tax-badge" style="font-size:12px;font-weight:700;color:#a62c2b;">26.7% Effective</span>
+        </div>
+        <div class="stack-bar" id="tax-share-bar" style="height:11px;margin-bottom:14px;"></div>
+        <div id="tax-breakdown-list" style="display:flex;flex-direction:column;gap:9px;font-size:13px;"></div>
+        <div class="fica-strip" id="fica-strip"></div>
+        <div style="margin-top:14px;padding-top:12px;border-top:1px solid #ebe6db;" id="ss-cap-block"></div>
+      </div>
+    </section>
+
+    <!-- Row 2: Monthly Income Sources (with Bonus) + Net Worth Projection -->
+    <section class="row-two">
+      <div class="sheet">
+        <div class="sheet-head">
+          <div class="sheet-title">Income by Source (2026)</div>
+          <div class="legend-inline">
+            <span><span class="legend-dot" style="background:#133c35;"></span>Paychecks</span>
+            <span><span class="legend-dot" style="background:#c29d47;"></span>Annual Bonus</span>
+            <span><span class="legend-dot" style="background:#2f7d6d;"></span>Interest &amp; Divs</span>
+          </div>
+        </div>
+        <div id="inc-source-chart" style="width:100%;height:200px;"></div>
+      </div>
+
+      <div class="sheet">
+        <div class="sheet-head">
+          <div class="sheet-title">Projected Net Worth</div>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <div class="seg" id="proj-rate-seg">
+              <button data-r="5">5%</button>
+              <button data-r="7" class="active">7%</button>
+              <button data-r="9">9%</button>
+            </div>
+            <div class="seg" id="proj-years-seg">
+              <button data-y="1">1Y</button>
+              <button data-y="3">3Y</button>
+              <button data-y="5" class="active">5Y</button>
+            </div>
+          </div>
+        </div>
+        <div id="proj-summary" style="display:flex;gap:18px;margin-bottom:8px;font-size:12px;flex-wrap:wrap;"></div>
+        <div id="proj-chart" style="width:100%;height:185px;"></div>
+      </div>
+    </section>
+
+    <!-- Row 3: Imported Pay Stubs & Income Ledger -->
+    <section class="sheet">
+      <div class="sheet-head">
+        <div class="sheet-title">Paychecks &amp; Income Records</div>
+        <button class="pill-btn" onclick="openImportModal()">+ Import Pay Stub</button>
+      </div>
+      <table class="ledger-table">
+        <thead>
+          <tr>
+            <th>Pay Date</th>
+            <th>Source</th>
+            <th style="text-align:right;">Gross</th>
+            <th style="text-align:right;">Pre-Tax</th>
+            <th style="text-align:right;">Fed + State</th>
+            <th style="text-align:right;">FICA</th>
+            <th style="text-align:right;">Net Pay</th>
+          </tr>
+        </thead>
+        <tbody id="paystubs-body"></tbody>
+      </table>
+    </section>
+  </div><!-- /page-income -->
+
+  <!-- ===============================================================
+       PAGE 3: DATA EDITOR (Income 3-Tier, Per-Account Rates, Txns, Accounts)
+       =============================================================== -->
+  <div id="page-data" class="page-view active">
+    <div class="ed-bar">
+      <div class="seg" id="data-subtabs">
+        <button class="active" data-dt="income" onclick="setDataTab('income')">Income &amp; Paychecks</button>
+        <button data-dt="rates" onclick="setDataTab('rates')">Account Rates</button>
+        <button data-dt="transactions" onclick="setDataTab('transactions')">Transactions</button>
+        <button data-dt="accounts" onclick="setDataTab('accounts')">Accounts</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;font-size:12px;">
+        <span id="data-live-status" style="color:#12614d;font-weight:600;">● Live sync with Overview &amp; Income</span>
+        <button class="pill-btn" onclick="setPage('overview')">View Overview →</button>
+      </div>
+    </div>
+
+    <div id="data-tab-body" style="display:flex;flex-direction:column;gap:18px;"></div>
+  </div><!-- /page-data -->
+</main>
+
+<!-- Import Modal -->
+<div id="import-modal" class="modal-backdrop" onclick="if(event.target===this) closeImportModal()">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h3 class="serif" style="font-size:17px;color:#133c35;">Import Monthly Statement</h3>
+      <button onclick="closeImportModal()" style="color:#6b7570;font-size:18px;">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="dropzone" onclick="simulateImport()">
+        <div style="font-size:13.5px;font-weight:600;color:#133c35;">Drop JSON or CSV statement file</div>
+        <div style="font-size:11.5px;color:#6b7570;margin-top:3px;">Click to simulate Dec 2026 import</div>
+      </div>
+      <div id="import-status" style="display:none;padding:9px 12px;border-radius:8px;background:#e2f5ee;border:1px solid #b6d6cc;color:#12614d;font-size:12px;"></div>
+      <div class="skill-box">
+        # Optional External Converter Prompt<br/>
+        Convert PDF statement → { "institution", "account", "period", "ending_balance", "transactions": [...] }
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="pill-btn" onclick="closeImportModal()">Close</button>
+      <button class="pill-btn primary" onclick="simulateImport()">Import Dec 2026</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// 24-Month History aligned to your 8 accounts (Total = $442,180.42 in Nov 26)
+const HISTORY = [
+  { m:"Dec 24", nw:345200, contrib:274000, gains:71200, inc:9800, exp:6380, rh:0.0, cm:0.0, vr:0.0, p4:0.0 },
+  { m:"Jan 25", nw:349400, contrib:277200, gains:72200, inc:9800, exp:6120, rh:1.8, cm:1.2, vr:1.5, p4:1.4 },
+  { m:"Feb 25", nw:353800, contrib:280400, gains:73400, inc:9800, exp:5940, rh:3.1, cm:2.1, vr:2.7, p4:2.5 },
+  { m:"Mar 25", nw:357100, contrib:283800, gains:73300, inc:11200, exp:6510, rh:2.2, cm:2.4, vr:2.4, p4:2.6 },
+  { m:"Apr 25", nw:362000, contrib:287100, gains:74900, inc:9800, exp:6180, rh:4.6, cm:3.5, vr:4.1, p4:3.9 },
+  { m:"May 25", nw:366800, contrib:290300, gains:76500, inc:9800, exp:6320, rh:6.5, cm:4.8, vr:5.7, p4:5.3 },
+  { m:"Jun 25", nw:370900, contrib:293600, gains:77300, inc:10000, exp:6690, rh:7.4, cm:5.6, vr:6.8, p4:6.2 },
+  { m:"Jul 25", nw:375800, contrib:296900, gains:78900, inc:10000, exp:6080, rh:9.2, cm:6.9, vr:8.3, p4:7.6 },
+  { m:"Aug 25", nw:378900, contrib:300100, gains:78800, inc:10000, exp:6390, rh:8.6, cm:7.1, vr:8.5, p4:7.8 },
+  { m:"Sep 25", nw:382100, contrib:303400, gains:78700, inc:10000, exp:5960, rh:9.1, cm:7.4, vr:8.9, p4:8.1 },
+  { m:"Oct 25", nw:385400, contrib:306600, gains:78800, inc:10000, exp:6040, rh:10.3, cm:8.0, vr:9.6, p4:8.7 },
+  { m:"Nov 25", nw:387500, contrib:309800, gains:77700, inc:10000, exp:6820, rh:11.1, cm:8.6, vr:10.4, p4:9.4 },
+  { m:"Dec 25", nw:394600, contrib:313800, gains:80800, inc:12400, exp:7080, rh:13.4, cm:9.9, vr:12.1, p4:11.0 },
+  { m:"Jan 26", nw:399500, contrib:317400, gains:82100, inc:10350, exp:6190, rh:15.2, cm:10.8, vr:13.6, p4:12.3 },
+  { m:"Feb 26", nw:404200, contrib:321000, gains:83200, inc:10350, exp:5940, rh:16.8, cm:11.6, vr:14.9, p4:13.5 },
+  { m:"Mar 26", nw:409800, contrib:325100, gains:84700, inc:11800, exp:6340, rh:18.9, cm:12.7, vr:16.4, p4:14.8 },
+  { m:"Apr 26", nw:413600, contrib:328700, gains:84900, inc:10350, exp:6420, rh:18.1, cm:13.0, vr:16.7, p4:15.1 },
+  { m:"May 26", nw:419200, contrib:332300, gains:86900, inc:10350, exp:6150, rh:21.4, cm:14.3, vr:18.8, p4:16.9 },
+  { m:"Jun 26", nw:423400, contrib:335900, gains:87500, inc:10350, exp:6740, rh:22.3, cm:15.0, vr:19.6, p4:17.7 },
+  { m:"Jul 26", nw:427900, contrib:339500, gains:88400, inc:10350, exp:6180, rh:24.1, cm:15.9, vr:21.0, p4:18.9 },
+  { m:"Aug 26", nw:431600, contrib:343100, gains:88500, inc:10350, exp:6490, rh:23.8, cm:16.2, vr:21.4, p4:19.3 },
+  { m:"Sep 26", nw:435100, contrib:346700, gains:88400, inc:10350, exp:5980, rh:25.2, cm:16.8, vr:22.5, p4:20.1 },
+  { m:"Oct 26", nw:438500, contrib:350300, gains:88200, inc:10350, exp:6120, rh:26.4, cm:17.3, vr:23.4, p4:20.9 },
+  { m:"Nov 26", nw:442180, contrib:353900, gains:88280, inc:10350, exp:6260, rh:28.1, cm:18.2, vr:24.8, p4:22.1 }
+];
+
+// Your exact 8 accounts (with per-account annual rates, fees, monthly contributions & monthly rate overrides!)
+const ACCOUNTS = [
+  { id:"chase-checking", inst:"Chase", name:"Trad Checking", mask:"...4821", group:"Cash", tax:"Taxable", balance:12480.42, rateType:"APY", annualRate:0.01, fee:0, monthlyContrib:400, monthlyRates:[0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01], stat2:"+$10,350.00", stat2Hidden:"•••••" },
+  { id:"amex-checking", inst:"Amex", name:"High Yield Checking", mask:"...7710", group:"Cash", tax:"Taxable", balance:15600.00, rateType:"APY", annualRate:1.00, fee:0, monthlyContrib:300, monthlyRates:[1.00,1.00,1.00,1.00,1.00,1.00,1.00,1.00,1.00,1.00,1.00,1.00], stat2:"+$13.00/mo", stat2Hidden:"•••••" },
+  { id:"amex-hysa", inst:"Amex", name:"HYSA", mask:"...2270", group:"Cash", tax:"Taxable", balance:58400.00, rateType:"APY", annualRate:3.40, fee:0, monthlyContrib:800, monthlyRates:[4.25,4.25,4.25,4.10,4.10,4.00,3.80,3.80,3.60,3.60,3.40,3.25], stat2:"+$165.47/mo", stat2Hidden:"•••••" },
+  { id:"robinhood", inst:"Robinhood", name:"Brokerage", mask:"...8841", group:"Brokerage", tax:"Taxable", balance:68400.00, rateType:"Return", annualRate:10.0, fee:0, monthlyContrib:1200, monthlyRates:[10.0,10.0,10.0,10.0,10.0,10.0,10.0,10.0,10.0,10.0,10.0,10.0], stat2:"Self-Directed", stat2Hidden:"Self-Directed" },
+  { id:"chase-managed", inst:"Chase", name:"Managed Brokerage", mask:"...6612", group:"Brokerage", tax:"Taxable", balance:74800.00, rateType:"Return", annualRate:7.5, fee:0.35, monthlyContrib:1000, monthlyRates:[7.5,7.5,7.5,7.5,7.5,7.5,7.5,7.5,7.5,7.5,7.5,7.5], stat2:"0.35% Fee", stat2Hidden:"0.35% Fee" },
+  { id:"vanguard-roth", inst:"Vanguard", name:"Roth IRA", mask:"...7104", group:"Retirement", tax:"Tax-Free", balance:48600.00, rateType:"Return", annualRate:9.0, fee:0.03, monthlyContrib:583, monthlyRates:[9.0,9.0,9.0,9.0,9.0,9.0,9.0,9.0,9.0,9.0,9.0,9.0], stat2:"$7,000 Maxed", stat2Hidden:"100% Maxed" },
+  { id:"principal-401k", inst:"Principal", name:"401(k)", mask:"...3308", group:"Retirement", tax:"Tax-Deferred", balance:148400.00, rateType:"Return", annualRate:8.0, fee:0.08, monthlyContrib:1958, monthlyRates:[8.0,8.0,8.0,8.0,8.0,8.0,8.0,8.0,8.0,8.0,8.0,8.0], stat2:"$22,100 YTD", stat2Hidden:"94% Funded" },
+  { id:"hsa", inst:"HealthEquity", name:"HSA", mask:"...5502", group:"Retirement", tax:"Tax-Free", balance:15500.00, rateType:"Return", annualRate:8.0, fee:0.05, monthlyContrib:358, monthlyRates:[8.0,8.0,8.0,8.0,8.0,8.0,8.0,8.0,8.0,8.0,8.0,8.0], stat2:"$4,100 YTD", stat2Hidden:"95% Funded" }
+];
+
+// Presets + User-Creatable Taxonomy (Flow Types, Parent Buckets, Merchant Groups)
+const FLOW_TYPES = [
+  { name:"Expense", behavior:"spending", preset:true },
+  { name:"Investment", behavior:"invested", preset:true },
+  { name:"Transfer", behavior:"neutral", preset:true },
+  { name:"Income", behavior:"income", preset:true }
+];
+
+const BUCKETS = [
+  { name:"Food", preset:true, groups:["Dunkin Donuts","Whole Foods","Trader Joe's","Osteria Mozza"] },
+  { name:"Housing", preset:true, groups:["Oakwood Rent"] },
+  { name:"Travel", preset:true, groups:["Delta Air Lines"] },
+  { name:"Utilities", preset:true, groups:["ConEdison"] },
+  { name:"Investments", preset:true, groups:["Robinhood","Chase Managed"] },
+  { name:"Retirement", preset:true, groups:["Principal 401k","HSA Contribution"] },
+  { name:"Transfers", preset:true, groups:["HYSA Transfer"] },
+  { name:"Income", preset:true, groups:["Acme Payroll","Amex Interest"] }
+];
+
+function getFlowBehavior(flowName) {
+  const f = FLOW_TYPES.find(x => x.name === flowName);
+  return f ? f.behavior : "spending";
+}
+function getFlowClass(flowName) {
+  const b = getFlowBehavior(flowName);
+  if (b === "invested") return "flow-investment";
+  if (b === "neutral") return "flow-transfer";
+  if (b === "income") return "flow-income";
+  return flowName === "Expense" ? "flow-expense" : "flow-custom";
+}
+function getAllGroups() {
+  const set = new Set();
+  BUCKETS.forEach(b => b.groups.forEach(g => set.add(g)));
+  TRANSACTIONS.forEach(t => { if (t.group) set.add(t.group); });
+  return [...set];
+}
+
+// Auto-Assign Rules: Pattern -> Flow Type + Merchant Group -> Parent Bucket
+const RULES = [
+  { id:"r-dunkin", pattern:"DUNKIN", flowType:"Expense", group:"Dunkin Donuts", bucket:"Food" },
+  { id:"r-wf", pattern:"WHOLE FOODS", flowType:"Expense", group:"Whole Foods", bucket:"Food" },
+  { id:"r-tj", pattern:"TRADER JOE", flowType:"Expense", group:"Trader Joe's", bucket:"Food" },
+  { id:"r-osteria", pattern:"OSTERIA MOZZA", flowType:"Expense", group:"Osteria Mozza", bucket:"Food" },
+  { id:"r-rh", pattern:"ROBINHOOD BUY", flowType:"Investment", group:"Robinhood", bucket:"Investments" },
+  { id:"r-cm", pattern:"CHASE MANAGED", flowType:"Investment", group:"Chase Managed", bucket:"Investments" },
+  { id:"r-xfer", pattern:"TRANSFER TO AMEX", flowType:"Transfer", group:"HYSA Transfer", bucket:"Transfers" },
+  { id:"r-rent", pattern:"OAKWOOD RESIDENCES", flowType:"Expense", group:"Oakwood Rent", bucket:"Housing" }
+];
+
+const TRANSACTIONS = [
+  { date:"Nov 28, 2026", desc:"ACME CORP PAYROLL DIRECT DEP", acct:"chase-checking", acctLabel:"Chase Checking (...4821)", flowType:"Income", group:"Acme Payroll", cat:"Income", amount:5175.00, bal:12480.42 },
+  { date:"Nov 27, 2026", desc:"DUNKIN #342191 Q35", acct:"amex-checking", acctLabel:"Amex HY Check (...7710)", flowType:"Expense", group:"Dunkin Donuts", cat:"Food", amount:-5.67, bal:15594.33 },
+  { date:"Nov 26, 2026", desc:"WHOLE FOODS MKT #10421", acct:"amex-checking", acctLabel:"Amex HY Check (...7710)", flowType:"Expense", group:"Whole Foods", cat:"Food", amount:-184.60, bal:15600.00 },
+  { date:"Nov 25, 2026", desc:"ROBINHOOD BUY VOO / QQQM", acct:"robinhood", acctLabel:"Robinhood (...8841)", flowType:"Investment", group:"Robinhood", cat:"Investments", amount:-1200.00, bal:68400.00 },
+  { date:"Nov 24, 2026", desc:"CHASE MANAGED AUTO-CONTRIB", acct:"chase-managed", acctLabel:"Chase Managed (...6612)", flowType:"Investment", group:"Chase Managed", cat:"Investments", amount:-1000.00, bal:74800.00 },
+  { date:"Nov 23, 2026", desc:"DUNKIN DONUTS #1182", acct:"amex-checking", acctLabel:"Amex HY Check (...7710)", flowType:"Expense", group:"Dunkin Donuts", cat:"Food", amount:-7.25, bal:15784.60 },
+  { date:"Nov 22, 2026", desc:"DELTA AIR LINES 00623819", acct:"amex-checking", acctLabel:"Amex HY Check (...7710)", flowType:"Expense", group:"Delta Air Lines", cat:"Travel", amount:-542.00, bal:15791.85 },
+  { date:"Nov 20, 2026", desc:"OSTERIA MOZZA NEW YORK", acct:"amex-checking", acctLabel:"Amex HY Check (...7710)", flowType:"Expense", group:"Osteria Mozza", cat:"Food", amount:-146.80, bal:16333.85 },
+  { date:"Nov 19, 2026", desc:"TRANSFER TO AMEX HYSA", acct:"chase-checking", acctLabel:"Chase Checking (...4821)", flowType:"Transfer", group:"HYSA Transfer", cat:"Transfers", amount:-800.00, bal:11680.42 },
+  { date:"Nov 18, 2026", desc:"HSA PAYROLL CONTRIBUTION", acct:"hsa", acctLabel:"HSA (...5502)", flowType:"Investment", group:"HSA Contribution", cat:"Retirement", amount:358.33, bal:15500.00 },
+  { date:"Nov 15, 2026", desc:"PRINCIPAL 401K DEFERRAL + MATCH", acct:"principal-401k", acctLabel:"Principal 401k (...3308)", flowType:"Investment", group:"Principal 401k", cat:"Retirement", amount:1950.00, bal:148400.00 },
+  { date:"Nov 12, 2026", desc:"DUNKIN MOBILE RELOAD", acct:"amex-checking", acctLabel:"Amex HY Check (...7710)", flowType:"Expense", group:"Dunkin Donuts", cat:"Food", amount:-6.50, bal:16480.65 },
+  { date:"Nov 11, 2026", desc:"TRADER JOE'S #542", acct:"amex-checking", acctLabel:"Amex HY Check (...7710)", flowType:"Expense", group:"Trader Joe's", cat:"Food", amount:-128.40, bal:16487.15 },
+  { date:"Nov 08, 2026", desc:"CONEDISON NY AUTOPAY", acct:"chase-checking", acctLabel:"Chase Checking (...4821)", flowType:"Expense", group:"ConEdison", cat:"Utilities", amount:-162.30, bal:5715.42 },
+  { date:"Nov 05, 2026", desc:"AMEX HYSA INTEREST CREDIT", acct:"amex-hysa", acctLabel:"Amex HYSA (...2270)", flowType:"Income", group:"Amex Interest", cat:"Interest", amount:206.80, bal:58400.00 },
+  { date:"Nov 01, 2026", desc:"OAKWOOD RESIDENCES RENT ACH", acct:"chase-checking", acctLabel:"Chase Checking (...4821)", flowType:"Expense", group:"Oakwood Rent", cat:"Housing", amount:-2650.00, bal:5877.72 }
+];
+
+const SPENDING = [
+  { name:"Housing", amount:2650, pct:42.3, drift:"0.0%", up:false },
+  { name:"Groceries", amount:860, pct:13.7, drift:"-4.1%", up:false },
+  { name:"Travel", amount:790, pct:12.6, drift:"+18.0%", up:true },
+  { name:"Dining", amount:640, pct:10.2, drift:"-8.5%", up:false },
+  { name:"Health", amount:420, pct:6.7, drift:"-2.4%", up:false },
+  { name:"Utilities", amount:345, pct:5.5, drift:"+2.2%", up:true }
+];
+
+// Imported 2026 Pay Stubs & Income Records (Source of truth for Income page & Data Editor)
+const INCOME_CONFIG = {
+  baseSalary: 165000,
+  annualBonus: 22000,
+  bonusMonthIdx: 2, // Mar (0-indexed)
+  paychecksPerYear: 26,
+  fedRatePct: 14.5,
+  stateRatePct: 4.8,
+  ssRatePct: 6.2,
+  ssWageCap: 176100,
+  medRatePct: 1.45,
+  preTaxAnnual: 27800 // 401k + HSA
+};
+
+const PAYSTUBS = [
+  { id:"ps-1212", date:"Dec 12, 2026", monthIdx:11, source:"Acme Corp · Bi-Weekly Paycheck", type:"paycheck", status:"est", gross:6346.15, preTax:1069.23, fed:918.40, state:304.60, ss:0.00, med:92.02, net:3961.90 },
+  { id:"ps-1128", date:"Nov 28, 2026", monthIdx:10, source:"Acme Corp · Bi-Weekly Paycheck", type:"paycheck", status:"actual", gross:6346.15, preTax:1069.23, fed:918.40, state:304.60, ss:0.00, med:92.02, net:3961.90 },
+  { id:"ps-1114", date:"Nov 14, 2026", monthIdx:10, source:"Acme Corp · Bi-Weekly Paycheck", type:"paycheck", status:"actual", gross:6346.15, preTax:1069.23, fed:918.40, state:304.60, ss:164.10, med:92.02, net:3797.80 },
+  { id:"ps-1105", date:"Nov 05, 2026", monthIdx:10, source:"Amex HYSA + Vanguard Dividends", type:"passive", status:"actual", gross:389.20, preTax:0, fed:0, state:0, ss:0, med:0, net:389.20 },
+  { id:"ps-1031", date:"Oct 31, 2026", monthIdx:9, source:"Acme Corp · Bi-Weekly Paycheck", type:"paycheck", status:"actual", gross:6346.15, preTax:1069.23, fed:918.40, state:304.60, ss:393.46, med:92.02, net:3568.44 },
+  { id:"ps-1017", date:"Oct 17, 2026", monthIdx:9, source:"Acme Corp · Bi-Weekly Paycheck", type:"paycheck", status:"actual", gross:6346.15, preTax:1069.23, fed:918.40, state:304.60, ss:393.46, med:92.02, net:3568.44 },
+  { id:"ps-0315", date:"Mar 15, 2026", monthIdx:2, source:"Acme Corp · Annual Performance Bonus", type:"bonus", status:"actual", gross:22000.00, preTax:2640.00, fed:4840.00, state:1320.00, ss:1364.00, med:319.00, net:11517.00 }
+];
+
+const MONTH_NAMES = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+// Real monthly ledger with explicit Pre-Tax, Federal, State, Social Security (OASDI), and Medicare!
+const MONTHLY_INCOME_2026 = [
+  { m:"Jan", checks:2, pay:12692, bonus:0,     passive:340, preTax:2138, fed:1837, state:609,  ss:787,  med:184, status:"actual" },
+  { m:"Feb", checks:2, pay:12692, bonus:0,     passive:355, preTax:2138, fed:1837, state:609,  ss:787,  med:184, status:"actual" },
+  { m:"Mar", checks:2, pay:12692, bonus:22000, passive:410, preTax:4778, fed:6677, state:1929, ss:2151, med:503, status:"actual" },
+  { m:"Apr", checks:2, pay:12692, bonus:0,     passive:365, preTax:2138, fed:1837, state:609,  ss:787,  med:184, status:"actual" },
+  { m:"May", checks:3, pay:19038, bonus:0,     passive:370, preTax:3208, fed:2755, state:914,  ss:1180, med:276, status:"actual" },
+  { m:"Jun", checks:2, pay:12692, bonus:0,     passive:420, preTax:2138, fed:1837, state:609,  ss:787,  med:184, status:"actual" },
+  { m:"Jul", checks:2, pay:12692, bonus:0,     passive:380, preTax:2138, fed:1837, state:609,  ss:787,  med:184, status:"actual" },
+  { m:"Aug", checks:2, pay:12692, bonus:0,     passive:385, preTax:2138, fed:1837, state:609,  ss:787,  med:184, status:"actual" },
+  { m:"Sep", checks:2, pay:12692, bonus:0,     passive:435, preTax:2138, fed:1837, state:609,  ss:787,  med:184, status:"actual" },
+  { m:"Oct", checks:3, pay:19038, bonus:0,     passive:390, preTax:3208, fed:2755, state:914,  ss:1180, med:276, status:"actual" },
+  { m:"Nov", checks:2, pay:12692, bonus:0,     passive:389, preTax:2138, fed:1837, state:609,  ss:164,  med:184, status:"actual" }, // Hits $176.1k OASDI cap!
+  { m:"Dec", checks:2, pay:12692, bonus:0,     passive:410, preTax:2138, fed:1837, state:609,  ss:0,    med:184, status:"est" }
+];
+
+// Exact rollup directly from MONTHLY_INCOME_2026 (zero fake ratio math!)
+function sumMonths(months) {
+  const paycheckGross = months.reduce((s, m) => s + m.pay, 0);
+  const bonusGross = months.reduce((s, m) => s + m.bonus, 0);
+  const passiveGross = months.reduce((s, m) => s + m.passive, 0);
+  const gross = paycheckGross + bonusGross + passiveGross;
+  const preTax = months.reduce((s, m) => s + m.preTax, 0);
+  const fed = months.reduce((s, m) => s + m.fed, 0);
+  const stateTax = months.reduce((s, m) => s + m.state, 0);
+  const ss = months.reduce((s, m) => s + m.ss, 0);
+  const med = months.reduce((s, m) => s + m.med, 0);
+  const fica = ss + med;
+  const taxes = fed + stateTax + fica;
+  const net = Math.max(0, gross - preTax - taxes);
+  return {
+    paychecksCount: months.reduce((s, m) => s + m.checks, 0),
+    gross, paycheckGross, bonusGross, passiveGross, preTax, fed, state: stateTax, ss, med, fica, taxes, net
+  };
+}
+
+function getYtdTotals() {
+  const actuals = MONTHLY_INCOME_2026.filter(m => m.status === "actual");
+  const rem = MONTHLY_INCOME_2026.filter(m => m.status !== "actual");
+  const totals = sumMonths(actuals);
+  return { ...totals, remainingPaychecks: rem.reduce((s, m) => s + m.checks, 0), living: 68850 };
+}
+
+function getEstimatedFullYear() {
+  const totals = sumMonths(MONTHLY_INCOME_2026);
+  return { ...totals, living: Math.round((68850 / 11) * 12) };
+}
+
+const state = {
+  page: "data",
+  dataTab: "transactions",
+  rateAcctId: "amex-hysa",
+  range: 24, selectedAcct: null, selectedCat: null, hideAmounts: false,
+  incMode: "ytd", selectedStubId: "ps-1128", projRate: 7, projYears: 5
+};
+
+const fmt = (n) => (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: 0 });
+const fmtFull = (n) => (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const MASK = "•••••";
+const MASK_LG = "••••••";
+
+const tooltipEl = document.getElementById("tooltip");
+function showTip(evt, html) {
+  tooltipEl.innerHTML = html;
+  tooltipEl.classList.add("visible");
+  tooltipEl.style.left = Math.min(evt.clientX + 14, window.innerWidth - 260) + "px";
+  tooltipEl.style.top = Math.max(12, evt.clientY - 16) + "px";
+}
+function hideTip() { tooltipEl.classList.remove("visible"); }
+
+// 1. Net Worth History
+function renderNWChart() {
+  const el = document.getElementById("nw-chart");
+  const data = HISTORY.slice(-state.range);
+  const W = el.clientWidth || 520, H = 215;
+  const pad = { top: 14, right: 14, bottom: 24, left: 50 };
+  const innerW = Math.max(180, W - pad.left - pad.right), innerH = H - pad.top - pad.bottom;
+
+  const vals = data.map(d => d.nw);
+  const minV = Math.min(...vals) * 0.96, maxV = Math.max(...vals) * 1.02;
+  const span = Math.max(1, maxV - minV);
+  const xOf = (i) => pad.left + (i / Math.max(1, data.length - 1)) * innerW;
+  const yOf = (v) => pad.top + innerH - ((v - minV) / span) * innerH;
+  const base = data[0].nw;
+
+  let svg = "";
+  for (let i = 0; i <= 3; i++) {
+    const v = minV + (span * i) / 3, y = yOf(v);
+    svg += `<line x1="${pad.left}" y1="${y}" x2="${W - pad.right}" y2="${y}" stroke="#ebe7dd" stroke-dasharray="3,3"/>`;
+    const lbl = state.hideAmounts
+      ? `${((v - base)/base*100 >= 0 ? "+" : "")}${Math.round((v - base)/base*100)}%`
+      : `$${Math.round(v/1000)}k`;
+    svg += `<text x="${pad.left - 7}" y="${y + 4}" text-anchor="end" fill="#7a847e" font-size="10">${lbl}</text>`;
+  }
+  const step = Math.max(1, Math.floor(data.length / 5));
+  data.forEach((d, i) => {
+    if ((i % step === 0 && i !== data.length - 2) || i === data.length - 1) {
+      svg += `<text x="${xOf(i)}" y="${H - 5}" text-anchor="middle" fill="#7a847e" font-size="10">${d.m}</text>`;
+    }
+  });
+  const pts = data.map((d, i) => `${xOf(i).toFixed(1)},${yOf(d.nw).toFixed(1)}`).join(" ");
+  svg += `<polygon points="${xOf(0).toFixed(1)},${(pad.top+innerH).toFixed(1)} ${pts} ${xOf(data.length-1).toFixed(1)},${(pad.top+innerH).toFixed(1)}" fill="#133c35" fill-opacity="0.11"/>`;
+  svg += `<polyline fill="none" stroke="#133c35" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${pts}"/>`;
+
+  const colW = innerW / Math.max(1, data.length);
+  data.forEach((d, i) => {
+    const pct = (((d.nw - base) / base) * 100).toFixed(1);
+    const tip = state.hideAmounts
+      ? `<div class="tt-title">${d.m}</div><div class="tt-row"><span style="color:#a7e3d4;">Net Worth</span><strong class="num">${pct>=0?'+':''}${pct}%</strong></div>`
+      : `<div class="tt-title">${d.m}</div><div class="tt-row"><span style="color:#a7e3d4;">Net Worth</span><strong class="num">${fmt(d.nw)}</strong></div><div class="tt-row"><span>Period Change</span><strong class="num">${pct>=0?'+':''}${pct}%</strong></div>`;
+    svg += `<rect x="${(xOf(i)-colW/2).toFixed(1)}" y="${pad.top}" width="${colW.toFixed(1)}" height="${innerH}" fill="transparent" onmousemove="showTip(event,'${tip.replace(/"/g,"&quot;")}')" onmouseleave="hideTip()"/>`;
+  });
+  el.innerHTML = `<svg width="100%" height="${H}" viewBox="0 0 ${W} ${H}">${svg}</svg>`;
+}
+
+// 2. Asset Mix Donut
+function renderDonut() {
+  const slices = [
+    { label:"Retirement & HSA", val:212500, color:"#133c35" },
+    { label:"Brokerage", val:143200, color:"#2f7d6d" },
+    { label:"Cash", val:86480, color:"#c29d47" }
+  ];
+  const total = slices.reduce((a, b) => a + b.val, 0);
+  const r = 52, cx = 68, cy = 68, circ = 2 * Math.PI * r;
+  let offset = 0, segs = "";
+  slices.forEach(s => {
+    const len = (s.val / total) * circ, pct = Math.round(s.val / total * 100);
+    const tip = state.hideAmounts
+      ? `<div class="tt-title">${s.label}</div><div class="tt-row"><span>Share</span><strong>${pct}%</strong></div>`
+      : `<div class="tt-title">${s.label}</div><div class="tt-row"><span>Balance</span><strong>${fmt(s.val)} (${pct}%)</strong></div>`;
+    segs += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${s.color}" stroke-width="19" stroke-dasharray="${len.toFixed(1)} ${(circ-len).toFixed(1)}" stroke-dashoffset="${(-offset).toFixed(1)}" transform="rotate(-90 ${cx} ${cy})" onmousemove="showTip(event,'${tip.replace(/"/g,"&quot;")}')" onmouseleave="hideTip()" style="cursor:pointer;"/>`;
+    offset += len;
+  });
+  document.getElementById("asset-donut").innerHTML = `
+    <svg width="136" height="136" viewBox="0 0 136 136">
+      ${segs}
+      <text x="${cx}" y="${cy + 5}" text-anchor="middle" font-size="13.5" font-weight="700" fill="#132823" class="num">${state.hideAmounts ? "100%" : "$442.2k"}</text>
+    </svg>
+    <div style="width:100%;">${slices.map(s => `
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:4.5px 0;font-size:12.5px;">
+        <div style="display:flex;align-items:center;gap:7px;"><span style="width:9px;height:9px;border-radius:3px;background:${s.color};display:inline-block;"></span><span>${s.label}</span></div>
+        <strong class="num">${Math.round(s.val/total*100)}%</strong>
+      </div>`).join("")}</div>`;
+}
+
+// 3. Managed vs. Self-Directed Returns (%)
+function renderPerfChart() {
+  const el = document.getElementById("perf-chart");
+  const data = HISTORY.slice(-state.range);
+  const W = el.clientWidth || 540, H = 205;
+  const pad = { top: 12, right: 14, bottom: 24, left: 44 };
+  const innerW = Math.max(180, W - pad.left - pad.right), innerH = H - pad.top - pad.bottom;
+
+  const base = data[0];
+  const lines = [
+    { key:"rh", label:"Robinhood", color:"#133c35", w:2.4 },
+    { key:"vr", label:"Vanguard Roth", color:"#2f7d6d", w:2.0 },
+    { key:"p4", label:"Principal 401k", color:"#7a938b", w:1.8 },
+    { key:"cm", label:"Chase Managed", color:"#c29d47", w:2.2 }
+  ];
+  const rel = (d, k) => +(d[k] - base[k]).toFixed(1);
+  let vals = [];
+  lines.forEach(l => data.forEach(d => vals.push(rel(d, l.key))));
+  const minV = Math.min(0, ...vals) - 1, maxV = Math.max(...vals) + 2;
+  const span = Math.max(1, maxV - minV);
+  const xOf = (i) => pad.left + (i / Math.max(1, data.length - 1)) * innerW;
+  const yOf = (v) => pad.top + innerH - ((v - minV) / span) * innerH;
+
+  let svg = "";
+  for (let i = 0; i <= 3; i++) {
+    const v = minV + (span * i) / 3, y = yOf(v);
+    svg += `<line x1="${pad.left}" y1="${y}" x2="${W - pad.right}" y2="${y}" stroke="#ebe7dd" stroke-dasharray="3,3"/>`;
+    svg += `<text x="${pad.left - 6}" y="${y + 4}" text-anchor="end" fill="#7a847e" font-size="10">${v>=0?'+':''}${Math.round(v)}%</text>`;
+  }
+  const step = Math.max(1, Math.floor(data.length / 5));
+  data.forEach((d, i) => {
+    if ((i % step === 0 && i !== data.length - 2) || i === data.length - 1) {
+      svg += `<text x="${xOf(i)}" y="${H - 5}" text-anchor="middle" fill="#7a847e" font-size="10">${d.m}</text>`;
+    }
+  });
+  lines.forEach(l => {
+    const pts = data.map((d, i) => `${xOf(i).toFixed(1)},${yOf(rel(d, l.key)).toFixed(1)}`).join(" ");
+    svg += `<polyline fill="none" stroke="${l.color}" stroke-width="${l.w}" stroke-linecap="round" stroke-linejoin="round" points="${pts}"/>`;
+  });
+  const colW = innerW / Math.max(1, data.length);
+  data.forEach((d, i) => {
+    const rows = lines.map(l => {
+      const v = rel(d, l.key);
+      return `<div class="tt-row"><span style="color:${l.color === '#133c35' ? '#a7e3d4' : l.color};">${l.label}</span><strong class="num">${v>=0?'+':''}${v}%</strong></div>`;
+    }).join("");
+    svg += `<rect x="${(xOf(i)-colW/2).toFixed(1)}" y="${pad.top}" width="${colW.toFixed(1)}" height="${innerH}" fill="transparent" onmousemove="showTip(event,'<div class=tt-title>${d.m}</div>${rows.replace(/"/g,"&quot;")}')" onmouseleave="hideTip()"/>`;
+  });
+  el.innerHTML = `<svg width="100%" height="${H}" viewBox="0 0 ${W} ${H}">${svg}</svg>`;
+}
+
+// 4. Contributions vs. Market Growth (Stacked Area)
+function renderGrowthChart() {
+  const el = document.getElementById("growth-chart");
+  const data = HISTORY.slice(-state.range);
+  const W = el.clientWidth || 540, H = 205;
+  const pad = { top: 12, right: 14, bottom: 24, left: 50 };
+  const innerW = Math.max(180, W - pad.left - pad.right), innerH = H - pad.top - pad.bottom;
+
+  const maxV = Math.max(...data.map(d => d.contrib + d.gains)) * 1.05;
+  const xOf = (i) => pad.left + (i / Math.max(1, data.length - 1)) * innerW;
+  const yOf = (v) => pad.top + innerH - (v / maxV) * innerH;
+
+  let svg = "";
+  for (let i = 0; i <= 3; i++) {
+    const v = (maxV * i) / 3, y = yOf(v);
+    svg += `<line x1="${pad.left}" y1="${y}" x2="${W - pad.right}" y2="${y}" stroke="#ebe7dd" stroke-dasharray="3,3"/>`;
+    const lbl = state.hideAmounts ? `${Math.round(i/3*100)}%` : `$${Math.round(v/1000)}k`;
+    svg += `<text x="${pad.left - 6}" y="${y + 4}" text-anchor="end" fill="#7a847e" font-size="10">${lbl}</text>`;
+  }
+  const step = Math.max(1, Math.floor(data.length / 5));
+  data.forEach((d, i) => {
+    if ((i % step === 0 && i !== data.length - 2) || i === data.length - 1) {
+      svg += `<text x="${xOf(i)}" y="${H - 5}" text-anchor="middle" fill="#7a847e" font-size="10">${d.m}</text>`;
+    }
+  });
+  const totalPts = data.map((d, i) => `${xOf(i).toFixed(1)},${yOf(d.contrib + d.gains).toFixed(1)}`).join(" ");
+  const contribPts = data.map((d, i) => `${xOf(i).toFixed(1)},${yOf(d.contrib).toFixed(1)}`).join(" ");
+  const contribRev = [...data].reverse().map((d, i) => `${xOf(data.length - 1 - i).toFixed(1)},${yOf(d.contrib).toFixed(1)}`).join(" ");
+
+  svg += `<polygon points="${totalPts} ${contribRev}" fill="#133c35" fill-opacity="0.22"/>`;
+  svg += `<polygon points="${xOf(0).toFixed(1)},${(pad.top+innerH).toFixed(1)} ${contribPts} ${xOf(data.length-1).toFixed(1)},${(pad.top+innerH).toFixed(1)}" fill="#9eb5ad" fill-opacity="0.32"/>`;
+  svg += `<polyline fill="none" stroke="#133c35" stroke-width="2.2" points="${totalPts}"/>`;
+  svg += `<polyline fill="none" stroke="#7a938b" stroke-width="1.6" points="${contribPts}"/>`;
+
+  const colW = innerW / Math.max(1, data.length);
+  data.forEach((d, i) => {
+    const tot = d.contrib + d.gains;
+    const gPct = ((d.gains / tot) * 100).toFixed(1), cPct = ((d.contrib / tot) * 100).toFixed(1);
+    const tip = state.hideAmounts
+      ? `<div class="tt-title">${d.m}</div><div class="tt-row"><span style="color:#a7e3d4;">Market Gains</span><strong>${gPct}%</strong></div><div class="tt-row"><span>Contributed</span><strong>${cPct}%</strong></div>`
+      : `<div class="tt-title">${d.m}</div><div class="tt-row"><span style="color:#a7e3d4;">Market Gains</span><strong>${fmt(d.gains)} (${gPct}%)</strong></div><div class="tt-row"><span>Contributed</span><strong>${fmt(d.contrib)} (${cPct}%)</strong></div>`;
+    svg += `<rect x="${(xOf(i)-colW/2).toFixed(1)}" y="${pad.top}" width="${colW.toFixed(1)}" height="${innerH}" fill="transparent" onmousemove="showTip(event,'${tip.replace(/"/g,"&quot;")}')" onmouseleave="hideTip()"/>`;
+  });
+  el.innerHTML = `<svg width="100%" height="${H}" viewBox="0 0 ${W} ${H}">${svg}</svg>`;
+}
+
+// 5. Tax Buckets, 6. Contribution Caps, 7. Cash & Yield Split
+function renderMiddleRow() {
+  const h = state.hideAmounts;
+
+  // Tax Buckets
+  const buckets = [
+    { name:"Taxable", sub:"Robinhood · Chase Managed · Cash", val:229680, pct:51.9, color:"#c29d47" },
+    { name:"Tax-Deferred", sub:"Principal 401(k)", val:148400, pct:33.6, color:"#133c35" },
+    { name:"Tax-Free", sub:"Vanguard Roth IRA · HSA", val:64100, pct:14.5, color:"#2f7d6d" }
+  ];
+  document.getElementById("tax-buckets").innerHTML = `
+    <div class="stack-bar">${buckets.map(b => `<div class="stack-seg" style="width:${b.pct}%;background:${b.color};"></div>`).join("")}</div>
+    <div style="display:flex;flex-direction:column;gap:10px;">
+      ${buckets.map(b => `
+        <div style="display:flex;justify-content:space-between;align-items:baseline;font-size:12.5px;">
+          <div>
+            <span class="legend-dot" style="background:${b.color};"></span><strong>${b.name}</strong>
+            <div style="font-size:11px;color:#6b7570;margin-left:13px;">${b.sub}</div>
+          </div>
+          <div style="text-align:right;">
+            <strong class="num">${b.pct}%</strong>
+            <div class="num ${h?'masked':''}" style="font-size:11px;color:#5b6661;">${h ? MASK : fmt(b.val)}</div>
+          </div>
+        </div>`).join("")}
+    </div>`;
+
+  // Contribution Caps
+  const caps = [
+    { name:"Principal 401(k)", ytd:22100, cap:23500 },
+    { name:"Vanguard Roth IRA", ytd:7000, cap:7000 },
+    { name:"HSA", ytd:4100, cap:4300 }
+  ];
+  document.getElementById("cap-progress").innerHTML = caps.map(c => {
+    const pct = Math.min(100, Math.round((c.ytd / c.cap) * 100));
+    const right = h ? `${pct}%` : `${fmt(c.ytd)} / ${fmt(c.cap)} (${pct}%)`;
+    return `
+      <div class="prog-row">
+        <div class="prog-top"><strong>${c.name}</strong><span class="num" style="color:#133c35;font-weight:600;">${right}</span></div>
+        <div class="prog-track"><div class="prog-fill" style="width:${pct}%;background:${pct>=100?'#2f7d6d':'#133c35'};"></div></div>
+      </div>`;
+  }).join("");
+
+  // Cash & Yield Split
+  const cash = [
+    { name:"Amex HYSA", apy:"4.25%", val:58400, pct:67.5, color:"#133c35" },
+    { name:"Amex HY Checking", apy:"1.00%", val:15600, pct:18.0, color:"#2f7d6d" },
+    { name:"Chase Trad Checking", apy:"0.01%", val:12480, pct:14.5, color:"#c29d47" }
+  ];
+  document.getElementById("cash-split").innerHTML = `
+    <div class="stack-bar">${cash.map(c => `<div class="stack-seg" style="width:${c.pct}%;background:${c.color};"></div>`).join("")}</div>
+    <div style="display:flex;flex-direction:column;gap:8px;font-size:12.5px;">
+      ${cash.map(c => `
+        <div style="display:flex;justify-content:space-between;align-items:baseline;">
+          <span><span class="legend-dot" style="background:${c.color};"></span>${c.name} <span style="color:#6b7570;font-size:11px;">(${c.apy})</span></span>
+          <span class="num"><strong>${c.pct}%</strong> <span class="${h?'masked':''}" style="color:#5b6661;font-size:11.5px;margin-left:4px;">${h ? MASK : fmt(c.val)}</span></span>
+        </div>`).join("")}
+      <div style="margin-top:6px;padding-top:8px;border-top:1px solid #ebe6db;display:flex;justify-content:space-between;font-size:12px;">
+        <span style="color:#5b6661;">Nov Interest Earned</span>
+        <strong class="num ${h?'masked':''}" style="color:#12614d;">${h ? MASK : "+$219.90"}</strong>
+      </div>
+    </div>`;
+}
+
+// 8. Monthly Cash Flow & Savings Rate
+function renderCashflowChart() {
+  const el = document.getElementById("cashflow-chart");
+  const data = HISTORY.slice(-12);
+  const W = el.clientWidth || 540, H = 215;
+  const pad = { top: 14, right: 34, bottom: 24, left: 46 };
+  const innerW = Math.max(180, W - pad.left - pad.right), innerH = H - pad.top - pad.bottom;
+  const maxV = Math.max(...data.map(d => Math.max(d.inc, d.exp))) * 1.12;
+  const yOf = (v) => pad.top + innerH - (v / maxV) * innerH;
+  const yRate = (r) => pad.top + innerH - (Math.min(60, Math.max(0, r)) / 60) * innerH;
+
+  let svg = "";
+  for (let i = 0; i <= 3; i++) {
+    const v = (maxV * i) / 3, y = yOf(v);
+    svg += `<line x1="${pad.left}" y1="${y}" x2="${W - pad.right}" y2="${y}" stroke="#ebe7dd" stroke-dasharray="3,3"/>`;
+    if (!state.hideAmounts) {
+      svg += `<text x="${pad.left - 6}" y="${y + 4}" text-anchor="end" fill="#7a847e" font-size="10">$${Math.round(v/1000)}k</text>`;
+    }
+    svg += `<text x="${W - pad.right + 6}" y="${y + 4}" text-anchor="start" fill="#c29d47" font-size="10">${Math.round(i*20)}%</text>`;
+  }
+
+  const slot = innerW / data.length, bw = Math.max(6, Math.min(13, slot * 0.34));
+  let ratePts = [];
+  data.forEach((d, i) => {
+    const cx = pad.left + slot * i + slot / 2;
+    const rate = +(((d.inc - d.exp) / d.inc) * 100).toFixed(1);
+    ratePts.push(`${cx.toFixed(1)},${yRate(rate).toFixed(1)}`);
+    const tip = state.hideAmounts
+      ? `<div class="tt-title">${d.m}</div><div class="tt-row"><span style="color:#e3c069;">Savings Rate</span><strong>${rate}%</strong></div>`
+      : `<div class="tt-title">${d.m}</div><div class="tt-row"><span style="color:#a7e3d4;">Inflows</span><strong>${fmt(d.inc)}</strong></div><div class="tt-row"><span style="color:#e2ddd0;">Outflows</span><strong>${fmt(d.exp)}</strong></div><div class="tt-row"><span style="color:#e3c069;">Saved (${rate}%)</span><strong>${fmt(d.inc - d.exp)}</strong></div>`;
+    svg += `<rect x="${(cx-bw-1.5).toFixed(1)}" y="${yOf(d.inc).toFixed(1)}" width="${bw}" height="${((d.inc/maxV)*innerH).toFixed(1)}" rx="3" fill="#133c35" opacity="0.85" onmousemove="showTip(event,'${tip.replace(/"/g,"&quot;")}')" onmouseleave="hideTip()"/>`;
+    svg += `<rect x="${(cx+1.5).toFixed(1)}" y="${yOf(d.exp).toFixed(1)}" width="${bw}" height="${((d.exp/maxV)*innerH).toFixed(1)}" rx="3" fill="#c7bfb0" onmousemove="showTip(event,'${tip.replace(/"/g,"&quot;")}')" onmouseleave="hideTip()"/>`;
+    svg += `<text x="${cx}" y="${H - 5}" text-anchor="middle" fill="#7a847e" font-size="10">${d.m.split(' ')[0]}</text>`;
+  });
+  svg += `<polyline fill="none" stroke="#c29d47" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="${ratePts.join(" ")}"/>`;
+  el.innerHTML = `<svg width="100%" height="${H}" viewBox="0 0 ${W} ${H}">${svg}</svg>`;
+}
+
+// 9. Spending Trends (Computed live from all Flow Types whose behavior === "spending")
+function renderSpending() {
+  const h = state.hideAmounts;
+  document.getElementById("cat-reset").style.display = state.selectedCat ? "inline-block" : "none";
+  const expenses = TRANSACTIONS.filter(t => getFlowBehavior(t.flowType) === "spending");
+  const totalExp = expenses.reduce((s, t) => s + Math.abs(t.amount), 0) || 1;
+  const byBucket = {};
+  expenses.forEach(t => {
+    if (!byBucket[t.cat]) byBucket[t.cat] = { name: t.cat, amount: 0, groups: {} };
+    byBucket[t.cat].amount += Math.abs(t.amount);
+    byBucket[t.cat].groups[t.group] = (byBucket[t.cat].groups[t.group] || 0) + Math.abs(t.amount);
+  });
+  const list = Object.values(byBucket).sort((a, b) => b.amount - a.amount);
+  const investedTotal = TRANSACTIONS.filter(t => getFlowBehavior(t.flowType) === "invested" && t.amount < 0).reduce((s, t) => s + Math.abs(t.amount), 0);
+
+  document.getElementById("spending-trends").innerHTML = list.map(s => {
+    const pct = ((s.amount / totalExp) * 100).toFixed(1);
+    const subGroups = Object.entries(s.groups).sort((a,b) => b[1]-a[1]).map(([gName]) => gName).join(" · ");
+    return `
+      <div class="spend-row ${state.selectedCat===s.name?'active':''}" onclick="selectCategory('${s.name}')">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px;">
+          <div><strong>${s.name}</strong> <span style="font-size:11px;color:#6b7570;margin-left:5px;">${subGroups}</span></div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="num" style="color:#5b6661;">${pct}%</span>
+            <strong class="num ${h?'masked':''}">${h ? MASK : fmtFull(s.amount)}</strong>
+          </div>
+        </div>
+        <div class="prog-track" style="height:5.5px;"><div class="prog-fill" style="width:${Math.min(100, Number(pct) * 1.6)}%;background:#19594d;"></div></div>
+      </div>`;
+  }).join("") + `
+    <div style="margin-top:8px;padding-top:8px;border-top:1px solid #ebe6db;display:flex;justify-content:space-between;font-size:12px;">
+      <span style="color:#133c35;font-weight:600;">Excluded · Marked as Investment</span>
+      <strong class="num ${h?'masked':''}" style="color:#12614d;">${h ? MASK : fmtFull(investedTotal)}</strong>
+    </div>`;
+}
+
+// 10. Income Page (Paycheck-Driven Actuals + Annualized Estimates + FICA + Per-Account Projection)
+// Per-account compounding projection (uses each account's own rate, fee, and monthly contribution!)
+function computePerAccountProjection(years) {
+  let accts = ACCOUNTS.map(a => ({
+    bal: a.balance,
+    netRate: Math.max(0, (a.annualRate - (a.fee || 0)) / 100),
+    monthlyContrib: a.monthlyContrib || 0
+  }));
+  const startTotal = accts.reduce((s, a) => s + a.bal, 0);
+  const annualContrib = accts.reduce((s, a) => s + a.monthlyContrib * 12, 0);
+  const pts = [{ m: "2026", nw: Math.round(startTotal), contrib: Math.round(startTotal) }];
+  let contribOnly = startTotal;
+  for (let y = 1; y <= years; y++) {
+    accts.forEach(a => {
+      for (let mo = 0; mo < 12; mo++) {
+        a.bal = a.bal * (1 + a.netRate / 12) + a.monthlyContrib;
+      }
+    });
+    contribOnly += annualContrib;
+    pts.push({ m: String(2026 + y), nw: Math.round(accts.reduce((s, a) => s + a.bal, 0)), contrib: Math.round(contribOnly) });
+  }
+  return { pts, startTotal, annualContrib };
+}
+
+function renderIncomePage() {
+  const h = state.hideAmounts;
+  const ytd = getYtdTotals();
+  const est = getEstimatedFullYear();
+  const stub = PAYSTUBS.find(p => p.id === state.selectedStubId) || PAYSTUBS[0];
+  const cur = state.incMode === "ytd"
+    ? ytd
+    : (state.incMode === "est"
+      ? est
+      : {
+          gross: stub.gross, preTax: stub.preTax, fed: stub.fed, state: stub.state,
+          ss: stub.ss, med: stub.med, fica: stub.ss + stub.med,
+          taxes: stub.fed + stub.state + stub.ss + stub.med, net: stub.net,
+          living: Math.round(stub.net * 0.62)
+        });
+
+  const pctOf = (v, g = cur.gross) => ((v / Math.max(1, g)) * 100).toFixed(1) + "%";
+
+  const setMask = (id, val, maskStr = MASK) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = h ? maskStr : val;
+    el.classList.toggle("masked", h);
+  };
+  document.getElementById("inc-hero-lbl").textContent = `2026 YTD Gross Income · ${ytd.paychecksCount} Paychecks + Bonus`;
+  setMask("inc-hero-gross", fmtFull(ytd.gross), MASK_LG);
+  document.getElementById("inc-hero-est").textContent = h
+    ? `Est. Full-Year Net Rate: ${pctOf(est.net, est.gross)} · ${ytd.remainingPaychecks} paychecks remaining`
+    : `Est. Full-Year: ${fmtFull(est.gross)} · ${pctOf(est.net, est.gross)} Net Take-Home`;
+
+  setMask("inc-kpi-net", fmt(ytd.net));
+  document.getElementById("inc-kpi-net-pct").textContent = `${pctOf(ytd.net, ytd.gross)} of gross`;
+  setMask("inc-kpi-tax", fmt(ytd.taxes));
+  document.getElementById("inc-kpi-tax-pct").textContent = `${pctOf(ytd.taxes, ytd.gross)} effective`;
+  setMask("inc-kpi-fica", fmt(ytd.fica));
+  document.getElementById("inc-kpi-fica-pct").textContent = `${pctOf(ytd.fica, ytd.gross)} (SS + Med)`;
+
+  // Waterfall
+  document.getElementById("inc-wf-title").textContent = state.incMode === "stub"
+    ? `${stub.source} · ${stub.date}`
+    : (state.incMode === "est" ? "Estimated Full-Year Breakdown (2026)" : "YTD Gross to Net Breakdown");
+
+  const g = Math.max(1, cur.gross);
+  const fedPct = (cur.fed / g) * 100, stPct = (cur.state / g) * 100, ficaPct = (cur.fica / g) * 100;
+  const prePct = (cur.preTax / g) * 100, netPct = (cur.net / g) * 100;
+  const livPct = Math.min(netPct, (cur.living / g) * 100);
+  const postTaxSaved = Math.max(0, cur.net - cur.living);
+  const savPct = Math.max(0, netPct - livPct);
+
+  const wfRows = [
+    { label:"Gross Pay", left:0, width:100, val:cur.gross, pct:"100.0%", color:"#133c35" },
+    { label:"Federal Withheld", left:100 - fedPct, width:fedPct, val:-cur.fed, pct:`-${fedPct.toFixed(1)}%`, color:"#a63d3a" },
+    { label:"State Withheld", left:100 - fedPct - stPct, width:stPct, val:-cur.state, pct:`-${stPct.toFixed(1)}%`, color:"#c96d68" },
+    { label:"FICA (SS + Med)", left:100 - fedPct - stPct - ficaPct, width:ficaPct, val:-cur.fica, pct:`-${ficaPct.toFixed(1)}%`, color:"#d98a4e" },
+    { label:"Pre-Tax (401k + HSA)", left:100 - fedPct - stPct - ficaPct - prePct, width:prePct, val:-cur.preTax, pct:`-${prePct.toFixed(1)}%`, color:"#2f7d6d" },
+    { label:"Net Pay", left:0, width:netPct, val:cur.net, pct:`${netPct.toFixed(1)}%`, color:"#19594d" },
+    { label:"Living Expenses", left:0, width:livPct, val:-cur.living, pct:`-${livPct.toFixed(1)}%`, color:"#c7bfb0" },
+    { label:"Post-Tax Saved", left:livPct, width:savPct, val:postTaxSaved, pct:`+${savPct.toFixed(1)}%`, color:"#c29d47" }
+  ];
+  document.getElementById("income-waterfall").innerHTML = wfRows.map(r => `
+    <div class="wf-row">
+      <span style="font-weight:600;color:#2b3833;">${r.label}</span>
+      <div class="wf-track">
+        <div class="wf-bar" style="left:${Math.max(0, r.left).toFixed(1)}%;width:${Math.max(r.val === 0 ? 0 : 1.2, r.width).toFixed(1)}%;background:${r.color};"></div>
+      </div>
+      <div style="text-align:right;" class="num">
+        <strong class="${h?'masked':''}" style="margin-right:5px;">${h ? MASK : fmt(r.val)}</strong>
+        <span style="font-size:11px;color:#5b6661;">${r.pct}</span>
+      </div>
+    </div>`).join("");
+
+  // Taxes & FICA Card
+  document.getElementById("inc-tax-badge").textContent = `${pctOf(cur.taxes, cur.gross)} Effective`;
+  const txRows = [
+    { label:"Federal Income Tax", val:cur.fed, color:"#a63d3a" },
+    { label:"State Income Tax", val:cur.state, color:"#c96d68" },
+    { label:"Social Security (OASDI · 6.2%)", val:cur.ss, color:"#d98a4e" },
+    { label:"Medicare (1.45%)", val:cur.med, color:"#e3b469" }
+  ];
+  const txTot = Math.max(1, cur.taxes);
+  document.getElementById("tax-share-bar").innerHTML = txRows
+    .filter(t => t.val > 0)
+    .map(t => `<div class="stack-seg" style="width:${(t.val/txTot*100).toFixed(1)}%;background:${t.color};"></div>`).join("");
+  document.getElementById("tax-breakdown-list").innerHTML = txRows.map(t => `
+    <div style="display:flex;justify-content:space-between;align-items:baseline;">
+      <span><span class="legend-dot" style="background:${t.color};"></span>${t.label}</span>
+      <span class="num"><strong class="${h?'masked':''}" style="margin-right:6px;">${h ? MASK : fmtFull(t.val)}</strong><span style="font-size:11.5px;color:#6b7570;">${pctOf(t.val, cur.gross)}</span></span>
+    </div>`).join("");
+  document.getElementById("fica-strip").innerHTML = `
+    <div><span style="color:#67726c;">Total FICA: </span><strong class="num ${h?'masked':''}">${h ? MASK : fmtFull(cur.fica)}</strong> <span class="num" style="color:#b85c24;font-weight:600;">(${pctOf(cur.fica, cur.gross)})</span></div>
+    <div><span style="color:#67726c;">All Taxes: </span><strong class="num ${h?'masked':''}" style="color:#a63d3a;">${h ? MASK : fmtFull(cur.taxes)}</strong></div>`;
+
+  const ssCap = INCOME_CONFIG.ssWageCap;
+  const wagesYtd = ytd.paycheckGross + ytd.bonusGross;
+  const ssPct = Math.min(100, Math.round((wagesYtd / ssCap) * 100));
+  document.getElementById("ss-cap-block").innerHTML = `
+    <div class="prog-row">
+      <div class="prog-top">
+        <strong>Social Security Cap (OASDI)</strong>
+        <span class="num" style="color:#12614d;font-weight:700;">${ssPct >= 100 ? '100% Maxed' : ssPct + '%'}</span>
+      </div>
+      <div class="prog-track"><div class="prog-fill" style="width:${ssPct}%;background:#d98a4e;"></div></div>
+    </div>`;
+
+  // Income by Source Monthly Bar Chart
+  const sEl = document.getElementById("inc-source-chart");
+  const W = sEl.clientWidth || 540, H = 200;
+  const pad = { top: 14, right: 10, bottom: 24, left: 48 };
+  const innerW = Math.max(180, W - pad.left - pad.right), innerH = H - pad.top - pad.bottom;
+  const maxV = Math.max(...MONTHLY_INCOME_2026.map(d => d.pay + d.bonus + d.passive)) * 1.1;
+  const yOf = (v) => pad.top + innerH - (v / maxV) * innerH;
+
+  let sSvg = "";
+  for (let i = 0; i <= 3; i++) {
+    const v = (maxV * i) / 3, y = yOf(v);
+    sSvg += `<line x1="${pad.left}" y1="${y}" x2="${W - pad.right}" y2="${y}" stroke="#ebe7dd" stroke-dasharray="3,3"/>`;
+    if (!h) sSvg += `<text x="${pad.left - 6}" y="${y + 4}" text-anchor="end" fill="#7a847e" font-size="10">$${Math.round(v/1000)}k</text>`;
+  }
+  const slot = innerW / MONTHLY_INCOME_2026.length, bw = Math.max(10, Math.min(24, slot * 0.56));
+  MONTHLY_INCOME_2026.forEach((d, i) => {
+    const x = pad.left + slot * i + (slot - bw) / 2;
+    const tot = d.pay + d.bonus + d.passive;
+    const hPay = (d.pay / maxV) * innerH, hBon = (d.bonus / maxV) * innerH, hPas = (d.passive / maxV) * innerH;
+    const yPay = pad.top + innerH - hPay, yBon = yPay - hBon, yPas = yBon - hPas;
+    const op = d.status !== "actual" ? 0.45 : 0.92;
+    const tip = h
+      ? `<div class="tt-title">${d.m} 2026</div><div class="tt-row"><span style="color:#a7e3d4;">Paychecks</span><strong>${Math.round(d.pay/tot*100)}%</strong></div>${d.bonus?`<div class="tt-row"><span style="color:#e3c069;">Annual Bonus</span><strong>${Math.round(d.bonus/tot*100)}%</strong></div>`:''}<div class="tt-row"><span>Interest &amp; Divs</span><strong>${Math.round(d.passive/tot*100)}%</strong></div>`
+      : `<div class="tt-title">${d.m} 2026</div><div class="tt-row"><span style="color:#a7e3d4;">Paychecks</span><strong>${fmt(d.pay)}</strong></div>${d.bonus?`<div class="tt-row"><span style="color:#e3c069;">Annual Bonus</span><strong>${fmt(d.bonus)}</strong></div>`:''}<div class="tt-row"><span>Interest &amp; Divs</span><strong>${fmt(d.passive)}</strong></div><div class="tt-row" style="border-top:1px solid rgba(255,255,255,0.15);margin-top:3px;padding-top:3px;"><span>Total</span><strong>${fmt(tot)}</strong></div>`;
+    sSvg += `<rect x="${x.toFixed(1)}" y="${yPay.toFixed(1)}" width="${bw}" height="${hPay.toFixed(1)}" rx="2" fill="#133c35" opacity="${op}" onmousemove="showTip(event,'${tip.replace(/"/g,"&quot;")}')" onmouseleave="hideTip()"/>`;
+    if (d.bonus > 0) sSvg += `<rect x="${x.toFixed(1)}" y="${yBon.toFixed(1)}" width="${bw}" height="${hBon.toFixed(1)}" rx="2" fill="#c29d47" opacity="${op}" onmousemove="showTip(event,'${tip.replace(/"/g,"&quot;")}')" onmouseleave="hideTip()"/>`;
+    sSvg += `<rect x="${x.toFixed(1)}" y="${yPas.toFixed(1)}" width="${bw}" height="${Math.max(2, hPas).toFixed(1)}" rx="1" fill="#2f7d6d" opacity="${op}" onmousemove="showTip(event,'${tip.replace(/"/g,"&quot;")}')" onmouseleave="hideTip()"/>`;
+    sSvg += `<text x="${(x + bw/2).toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="#7a847e" font-size="9.5">${d.m}${d.status!=='actual'?'*':''}</text>`;
+  });
+  sEl.innerHTML = `<svg width="100%" height="${H}" viewBox="0 0 ${W} ${H}">${sSvg}</svg>`;
+
+  // Per-Account Compounded Projection
+  const proj = computePerAccountProjection(state.projYears);
+  const ptsData = proj.pts, startNW = proj.startTotal, endNW = ptsData[ptsData.length - 1].nw;
+  const totalGrowthPct = (((endNW - startNW) / startNW) * 100).toFixed(1);
+
+  document.getElementById("proj-summary").innerHTML = `
+    <div><span style="color:#67726c;">Est. ${2026 + state.projYears} (Per-Account Rates): </span><strong class="num ${h?'masked':''}" style="color:#133c35;">${h ? MASK_LG : fmt(endNW)}</strong> <span style="color:#12614d;font-weight:600;" class="num">(+${totalGrowthPct}%)</span></div>
+    <div><span style="color:#67726c;">Contributions: </span><strong class="num ${h?'masked':''}">${h ? MASK : fmt(proj.annualContrib)}/yr</strong></div>`;
+
+  const pEl = document.getElementById("proj-chart");
+  const pW = pEl.clientWidth || 520, pH = 185;
+  const pPad = { top: 12, right: 16, bottom: 22, left: 52 };
+  const pInnerW = Math.max(180, pW - pPad.left - pPad.right), pInnerH = pH - pPad.top - pPad.bottom;
+  const pMin = startNW * 0.94, pMax = endNW * 1.05, pSpan = Math.max(1, pMax - pMin);
+  const pxOf = (i) => pPad.left + (i / Math.max(1, ptsData.length - 1)) * pInnerW;
+  const pyOf = (v) => pPad.top + pInnerH - ((v - pMin) / pSpan) * pInnerH;
+
+  let pSvg = "";
+  for (let i = 0; i <= 3; i++) {
+    const v = pMin + (pSpan * i) / 3, y = pyOf(v);
+    pSvg += `<line x1="${pPad.left}" y1="${y}" x2="${pW - pPad.right}" y2="${y}" stroke="#ebe7dd" stroke-dasharray="3,3"/>`;
+    const lbl = h ? `+${Math.max(0, Math.round((v - startNW) / startNW * 100))}%` : `$${Math.round(v/1000)}k`;
+    pSvg += `<text x="${pPad.left - 7}" y="${y + 4}" text-anchor="end" fill="#7a847e" font-size="10">${lbl}</text>`;
+  }
+  ptsData.forEach((d, i) => {
+    pSvg += `<text x="${pxOf(i)}" y="${pH - 4}" text-anchor="middle" fill="#7a847e" font-size="10">${d.m}</text>`;
+  });
+  const nwPts = ptsData.map((d, i) => `${pxOf(i).toFixed(1)},${pyOf(d.nw).toFixed(1)}`).join(" ");
+  const cPts = ptsData.map((d, i) => `${pxOf(i).toFixed(1)},${pyOf(d.contrib).toFixed(1)}`).join(" ");
+  pSvg += `<polygon points="${pxOf(0).toFixed(1)},${(pPad.top+pInnerH).toFixed(1)} ${nwPts} ${pxOf(ptsData.length-1).toFixed(1)},${(pPad.top+pInnerH).toFixed(1)}" fill="#133c35" fill-opacity="0.11"/>`;
+  pSvg += `<polyline fill="none" stroke="#9eb5ad" stroke-width="1.8" stroke-dasharray="4,3" points="${cPts}"/>`;
+  pSvg += `<polyline fill="none" stroke="#133c35" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${nwPts}"/>`;
+  ptsData.forEach((d, i) => {
+    const pct = (((d.nw - startNW) / startNW) * 100).toFixed(1);
+    const tip = h
+      ? `<div class="tt-title">${d.m} Estimate</div><div class="tt-row"><span style="color:#a7e3d4;">Projected Growth</span><strong>+${pct}%</strong></div>`
+      : `<div class="tt-title">${d.m} Estimate</div><div class="tt-row"><span style="color:#a7e3d4;">Per-Account Rates</span><strong>${fmt(d.nw)}</strong></div><div class="tt-row"><span>Contributions Only</span><strong>${fmt(d.contrib)}</strong></div>`;
+    pSvg += `<circle cx="${pxOf(i).toFixed(1)}" cy="${pyOf(d.nw).toFixed(1)}" r="4" fill="#133c35" stroke="#ffffff" stroke-width="2" style="cursor:pointer;" onmousemove="showTip(event,'${tip.replace(/"/g,"&quot;")}')" onmouseleave="hideTip()"/>`;
+  });
+  pEl.innerHTML = `<svg width="100%" height="${pH}" viewBox="0 0 ${pW} ${pH}">${pSvg}</svg>`;
+
+  // Pay Stubs Table
+  document.getElementById("paystubs-body").innerHTML = PAYSTUBS.map(p => {
+    const fedSt = p.fed + p.state, fica = p.ss + p.med;
+    const isSel = state.incMode === "stub" && state.selectedStubId === p.id;
+    return `
+      <tr class="paystub-row ${isSel ? 'selected' : ''}" onclick="selectPaystub('${p.id}')">
+        <td class="num" style="color:#5b6661;white-space:nowrap;">${p.date}</td>
+        <td style="font-weight:600;">${p.source}</td>
+        <td class="num ${h?'masked':''}" style="text-align:right;font-weight:600;">${h ? MASK : fmtFull(p.gross)}</td>
+        <td class="num ${h?'masked':''}" style="text-align:right;color:#2f7d6d;">${h ? MASK : (p.preTax ? '-' + fmtFull(p.preTax) : '—')}</td>
+        <td class="num ${h?'masked':''}" style="text-align:right;color:#a63d3a;">${h ? MASK : (fedSt ? '-' + fmtFull(fedSt) : '—')}</td>
+        <td class="num ${h?'masked':''}" style="text-align:right;color:#b85c24;">${h ? MASK : (fica ? '-' + fmtFull(fica) : '—')}</td>
+        <td class="num ${h?'masked':''}" style="text-align:right;font-weight:700;color:#12614d;">${h ? MASK : fmtFull(p.net)}</td>
+      </tr>`;
+  }).join("");
+}
+
+// =========================================================================
+// 11. DATA EDITOR PAGE (Income 3-Tier, Per-Account Rates, Txns, Accounts)
+// =========================================================================
+function flashSaved(msg) {
+  const el = document.getElementById("data-live-status");
+  if (!el) return;
+  el.textContent = "✓ " + msg;
+  setTimeout(() => { el.textContent = "● Live sync with Overview & Income"; }, 2200);
+}
+
+function renderDataPage() {
+  const h = state.hideAmounts;
+  document.querySelectorAll("#data-subtabs button").forEach(b => b.classList.toggle("active", b.dataset.dt === state.dataTab));
+  const body = document.getElementById("data-tab-body");
+
+  if (state.dataTab === "income") {
+    const perCheck = +(INCOME_CONFIG.baseSalary / INCOME_CONFIG.paychecksPerYear).toFixed(2);
+    const fullTot = sumMonths(MONTHLY_INCOME_2026);
+    body.innerHTML = `
+      <section class="sheet">
+        <div class="sheet-head">
+          <div class="sheet-title">1. Yearly Compensation &amp; Tax Baseline</div>
+          <button class="pill-btn primary" onclick="applyBaselineToFuture()">Apply to Projected Months &amp; Paychecks</button>
+        </div>
+        <div class="ed-grid-4" style="margin-bottom:12px;">
+          <div class="ed-field">
+            <label>Base Salary (Yearly)</label>
+            <input class="ed-input num ${h?'masked':''}" value="${h?MASK:fmt(INCOME_CONFIG.baseSalary)}" ${h?'disabled':''} onchange="editIncomeCfg('baseSalary', this.value)" />
+          </div>
+          <div class="ed-field">
+            <label>Annual Bonus</label>
+            <input class="ed-input num ${h?'masked':''}" value="${h?MASK:fmt(INCOME_CONFIG.annualBonus)}" ${h?'disabled':''} onchange="editIncomeCfg('annualBonus', this.value)" />
+          </div>
+          <div class="ed-field">
+            <label>Pay Frequency</label>
+            <select class="ed-select" onchange="editIncomeCfg('paychecksPerYear', this.value)">
+              <option value="26" ${INCOME_CONFIG.paychecksPerYear===26?'selected':''}>Bi-Weekly (26 / yr)</option>
+              <option value="24" ${INCOME_CONFIG.paychecksPerYear===24?'selected':''}>Semi-Monthly (24 / yr)</option>
+              <option value="12" ${INCOME_CONFIG.paychecksPerYear===12?'selected':''}>Monthly (12 / yr)</option>
+            </select>
+          </div>
+          <div class="ed-field">
+            <label>Derived Gross / Paycheck</label>
+            <div class="ed-input num ${h?'masked':''}" style="background:#faf8f3;color:#133c35;">${h?MASK:fmtFull(perCheck)}</div>
+          </div>
+        </div>
+        <div class="ed-grid-5" style="padding-top:12px;border-top:1px solid #ebe6db;">
+          <div class="ed-field">
+            <label>Federal Withholding (%)</label>
+            <input class="ed-input num" type="number" step="0.1" value="${INCOME_CONFIG.fedRatePct}" onchange="editIncomeCfg('fedRatePct', this.value)" />
+          </div>
+          <div class="ed-field">
+            <label>State Tax (%)</label>
+            <input class="ed-input num" type="number" step="0.1" value="${INCOME_CONFIG.stateRatePct}" onchange="editIncomeCfg('stateRatePct', this.value)" />
+          </div>
+          <div class="ed-field">
+            <label>Social Security (OASDI %)</label>
+            <input class="ed-input num" type="number" step="0.1" value="${INCOME_CONFIG.ssRatePct}" onchange="editIncomeCfg('ssRatePct', this.value)" />
+          </div>
+          <div class="ed-field">
+            <label>OASDI Wage Cap ($)</label>
+            <input class="ed-input num ${h?'masked':''}" value="${h?MASK:fmt(INCOME_CONFIG.ssWageCap)}" ${h?'disabled':''} onchange="editIncomeCfg('ssWageCap', this.value)" />
+          </div>
+          <div class="ed-field">
+            <label>Medicare (%)</label>
+            <input class="ed-input num" type="number" step="0.05" value="${INCOME_CONFIG.medRatePct}" onchange="editIncomeCfg('medRatePct', this.value)" />
+          </div>
+        </div>
+      </section>
+
+      <section class="sheet">
+        <div class="sheet-head">
+          <div class="sheet-title">2. Monthly Income, Taxes &amp; FICA Schedule (2026)</div>
+          <button class="pill-btn" onclick="recalcAllProjectedFica()">Recalc FICA &amp; Cap</button>
+        </div>
+        <div class="table-scroll">
+        <table class="ledger-table">
+          <thead>
+            <tr>
+              <th>Month</th>
+              <th>Status</th>
+              <th>Chks</th>
+              <th style="text-align:right;">Paycheck</th>
+              <th style="text-align:right;">Bonus</th>
+              <th style="text-align:right;">Int/Div</th>
+              <th style="text-align:right;">Pre-Tax</th>
+              <th style="text-align:right;">Fed</th>
+              <th style="text-align:right;">State</th>
+              <th style="text-align:right;">SS</th>
+              <th style="text-align:right;">Med</th>
+              <th style="text-align:right;">FICA</th>
+              <th style="text-align:right;">Net</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${MONTHLY_INCOME_2026.map((m, idx) => {
+              const gross = m.pay + m.bonus + m.passive;
+              const fica = m.ss + m.med;
+              const net = gross - m.preTax - m.fed - m.state - fica;
+              return `
+              <tr>
+                <td style="font-weight:700;white-space:nowrap;">${m.m}</td>
+                <td><button class="status-badge ${m.status==='actual'?'status-actual':'status-est'}" onclick="toggleMonthStatus(${idx})">${m.status==='actual'?'Actual':'Proj'}</button></td>
+                <td><input class="ed-input num" style="width:42px;text-align:center;padding:3px;" type="number" min="1" max="3" value="${m.checks}" onchange="editMonthField(${idx},'checks',this.value)" /></td>
+                <td style="text-align:right;"><input class="ed-input xs num ${h?'masked':''}" value="${h?MASK:m.pay}" ${h?'disabled':''} onchange="editMonthField(${idx},'pay',this.value)" /></td>
+                <td style="text-align:right;"><input class="ed-input xs num ${h?'masked':''}" value="${h?MASK:m.bonus}" ${h?'disabled':''} onchange="editMonthField(${idx},'bonus',this.value)" /></td>
+                <td style="text-align:right;"><input class="ed-input xs num ${h?'masked':''}" style="width:52px;" value="${h?MASK:m.passive}" ${h?'disabled':''} onchange="editMonthField(${idx},'passive',this.value)" /></td>
+                <td style="text-align:right;"><input class="ed-input xs num ${h?'masked':''}" value="${h?MASK:m.preTax}" ${h?'disabled':''} onchange="editMonthField(${idx},'preTax',this.value)" /></td>
+                <td style="text-align:right;"><input class="ed-input xs num ${h?'masked':''}" value="${h?MASK:m.fed}" ${h?'disabled':''} onchange="editMonthField(${idx},'fed',this.value)" /></td>
+                <td style="text-align:right;"><input class="ed-input xs num ${h?'masked':''}" style="width:56px;" value="${h?MASK:m.state}" ${h?'disabled':''} onchange="editMonthField(${idx},'state',this.value)" /></td>
+                <td style="text-align:right;"><input class="ed-input xs num ${h?'masked':''}" style="width:56px;" value="${h?MASK:m.ss}" ${h?'disabled':''} onchange="editMonthField(${idx},'ss',this.value)" /></td>
+                <td style="text-align:right;"><input class="ed-input xs num ${h?'masked':''}" style="width:52px;" value="${h?MASK:m.med}" ${h?'disabled':''} onchange="editMonthField(${idx},'med',this.value)" /></td>
+                <td class="num ${h?'masked':''}" style="text-align:right;font-weight:700;color:#b85c24;white-space:nowrap;">${h?MASK:fmt(fica)}</td>
+                <td class="num ${h?'masked':''}" style="text-align:right;font-weight:700;color:#12614d;white-space:nowrap;">${h?MASK:fmt(net)}</td>
+              </tr>`;
+            }).join("")}
+            <tr style="background:#faf8f3;font-weight:700;border-top:2px solid #dfd9cb;">
+              <td colspan="3">2026 Total</td>
+              <td class="num ${h?'masked':''}" style="text-align:right;">${h?MASK:fmt(fullTot.paycheckGross)}</td>
+              <td class="num ${h?'masked':''}" style="text-align:right;">${h?MASK:fmt(fullTot.bonusGross)}</td>
+              <td class="num ${h?'masked':''}" style="text-align:right;">${h?MASK:fmt(fullTot.passiveGross)}</td>
+              <td class="num ${h?'masked':''}" style="text-align:right;color:#2f7d6d;">${h?MASK:fmt(fullTot.preTax)}</td>
+              <td class="num ${h?'masked':''}" style="text-align:right;color:#a63d3a;">${h?MASK:fmt(fullTot.fed)}</td>
+              <td class="num ${h?'masked':''}" style="text-align:right;color:#c96d68;">${h?MASK:fmt(fullTot.state)}</td>
+              <td class="num ${h?'masked':''}" style="text-align:right;color:#d98a4e;">${h?MASK:fmt(fullTot.ss)}</td>
+              <td class="num ${h?'masked':''}" style="text-align:right;color:#b85c24;">${h?MASK:fmt(fullTot.med)}</td>
+              <td class="num ${h?'masked':''}" style="text-align:right;color:#b85c24;">${h?MASK:fmt(fullTot.fica)}</td>
+              <td class="num ${h?'masked':''}" style="text-align:right;color:#12614d;">${h?MASK:fmt(fullTot.net)}</td>
+            </tr>
+          </tbody>
+        </table>
+        </div>
+      </section>
+
+      <section class="sheet">
+        <div class="sheet-head">
+          <div class="sheet-title">3. Per-Paycheck Records (Withholding &amp; FICA)</div>
+          <button class="pill-btn primary" onclick="addPaystub()">+ Add Paycheck</button>
+        </div>
+        <div class="table-scroll">
+        <table class="ledger-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Source</th>
+              <th>Status</th>
+              <th style="text-align:right;">Gross</th>
+              <th style="text-align:right;">Pre-Tax</th>
+              <th style="text-align:right;">Fed</th>
+              <th style="text-align:right;">State</th>
+              <th style="text-align:right;">SS</th>
+              <th style="text-align:right;">Med</th>
+              <th style="text-align:right;">FICA</th>
+              <th style="text-align:right;">Net</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${PAYSTUBS.map((p, i) => `
+              <tr>
+                <td><input class="ed-input num" style="width:100px;" value="${p.date}" onchange="editStub(${i},'date',this.value)" /></td>
+                <td><input class="ed-input" style="width:195px;" value="${p.source}" onchange="editStub(${i},'source',this.value)" /></td>
+                <td><button class="status-badge ${p.status==='actual'?'status-actual':'status-est'}" onclick="toggleStubStatus(${i})">${p.status==='actual'?'Actual':'Est'}</button></td>
+                <td style="text-align:right;"><input class="ed-input xs num ${h?'masked':''}" value="${h?MASK:p.gross}" ${h?'disabled':''} onchange="editStub(${i},'gross',this.value)" /></td>
+                <td style="text-align:right;"><input class="ed-input xs num ${h?'masked':''}" value="${h?MASK:p.preTax}" ${h?'disabled':''} onchange="editStub(${i},'preTax',this.value)" /></td>
+                <td style="text-align:right;"><input class="ed-input xs num ${h?'masked':''}" value="${h?MASK:p.fed}" ${h?'disabled':''} onchange="editStub(${i},'fed',this.value)" /></td>
+                <td style="text-align:right;"><input class="ed-input xs num ${h?'masked':''}" style="width:54px;" value="${h?MASK:p.state}" ${h?'disabled':''} onchange="editStub(${i},'state',this.value)" /></td>
+                <td style="text-align:right;"><input class="ed-input xs num ${h?'masked':''}" style="width:54px;" value="${h?MASK:p.ss}" ${h?'disabled':''} onchange="editStub(${i},'ss',this.value)" /></td>
+                <td style="text-align:right;"><input class="ed-input xs num ${h?'masked':''}" style="width:52px;" value="${h?MASK:p.med}" ${h?'disabled':''} onchange="editStub(${i},'med',this.value)" /></td>
+                <td class="num ${h?'masked':''}" style="text-align:right;font-weight:700;color:#b85c24;white-space:nowrap;">${h?MASK:fmtFull(p.ss + p.med)}</td>
+                <td class="num ${h?'masked':''}" style="text-align:right;font-weight:700;color:#12614d;white-space:nowrap;">${h?MASK:fmtFull(p.net)}</td>
+              </tr>`).join("")}
+          </tbody>
+        </table>
+        </div>
+      </section>`;
+  } else if (state.dataTab === "rates") {
+    const selAcct = ACCOUNTS.find(a => a.id === state.rateAcctId) || ACCOUNTS[2];
+    const totalBal = ACCOUNTS.reduce((s, a) => s + a.balance, 0);
+    const weightedRate = ACCOUNTS.reduce((s, a) => s + a.balance * (a.annualRate - (a.fee || 0)), 0) / Math.max(1, totalBal);
+
+    body.innerHTML = `
+      <section class="sheet">
+        <div class="sheet-head">
+          <div class="sheet-title">Per-Account Annual Rates &amp; Contributions</div>
+          <span class="num" style="font-size:12.5px;font-weight:700;color:#133c35;">Weighted Net Yield/Return: ${weightedRate.toFixed(2)}%</span>
+        </div>
+        <table class="ledger-table">
+          <thead>
+            <tr>
+              <th>Account</th>
+              <th>Type</th>
+              <th style="text-align:right;">Balance</th>
+              <th style="text-align:right;">Annual Rate (%)</th>
+              <th style="text-align:right;">Fee (%)</th>
+              <th style="text-align:right;">Monthly Contrib.</th>
+              <th style="text-align:right;">Schedule</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${ACCOUNTS.map((a, idx) => `
+              <tr class="${a.id===selAcct.id?'paystub-row selected':'paystub-row'}">
+                <td style="font-weight:700;color:#133c35;">${a.inst} ${a.name} <span style="color:#6b7570;font-weight:500;">${a.mask}</span></td>
+                <td><span class="cat-tag">${a.rateType}</span></td>
+                <td class="num ${h?'masked':''}" style="text-align:right;font-weight:600;">${h?MASK:fmtFull(a.balance)}</td>
+                <td style="text-align:right;"><input class="ed-input xs num" type="number" step="0.05" value="${a.annualRate}" onchange="editAccountRate(${idx},'annualRate',this.value)" /></td>
+                <td style="text-align:right;"><input class="ed-input xs num" type="number" step="0.01" value="${a.fee}" onchange="editAccountRate(${idx},'fee',this.value)" /></td>
+                <td style="text-align:right;"><input class="ed-input sm num ${h?'masked':''}" value="${h?MASK:a.monthlyContrib}" ${h?'disabled':''} onchange="editAccountRate(${idx},'monthlyContrib',this.value)" /></td>
+                <td style="text-align:right;"><button class="pill-btn" style="padding:3px 10px;font-size:11px;" onclick="selectRateAccount('${a.id}')">${a.id===selAcct.id?'Editing ↓':'Edit Monthly'}</button></td>
+              </tr>`).join("")}
+          </tbody>
+        </table>
+      </section>
+
+      <section class="sheet">
+        <div class="sheet-head">
+          <div class="sheet-title">Monthly Rate Schedule · ${selAcct.inst} ${selAcct.name} (${selAcct.mask})</div>
+          <button class="pill-btn" onclick="fillForwardRate('${selAcct.id}')">Copy Nov → Dec</button>
+        </div>
+        <div class="rate-month-grid">
+          ${MONTH_NAMES.map((mn, mi) => {
+            const val = selAcct.monthlyRates[mi];
+            const isDiff = Math.abs(val - selAcct.annualRate) > 0.001;
+            const estMo = Math.round(selAcct.balance * (val / 100) / 12);
+            return `
+              <div class="rate-cell ${isDiff?'override':''}">
+                <div style="display:flex;justify-content:space-between;font-size:11.5px;font-weight:700;color:#133c35;">
+                  <span>${mn} 2026</span>
+                  <span style="color:#6b7570;font-weight:500;">${selAcct.rateType}</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:4px;">
+                  <input class="ed-input num" style="width:100%;text-align:right;" type="number" step="0.05" value="${val}" onchange="editMonthlyRate('${selAcct.id}',${mi},this.value)" />
+                  <span style="font-size:11.5px;color:#5b6661;font-weight:600;">%</span>
+                </div>
+                <div class="num ${h?'masked':''}" style="font-size:11px;color:#12614d;font-weight:600;">${h?MASK:'~+'+fmt(estMo)+'/mo'}</div>
+              </div>`;
+          }).join("")}
+        </div>
+      </section>`;
+  } else if (state.dataTab === "transactions") {
+    const allGroups = getAllGroups();
+    const invOutflow = TRANSACTIONS.filter(t => getFlowBehavior(t.flowType) === "invested" && t.amount < 0).reduce((s, t) => s + Math.abs(t.amount), 0);
+
+    // Rollup totals per bucket & group
+    const statsByBucket = {};
+    TRANSACTIONS.forEach(t => {
+      if (!statsByBucket[t.cat]) statsByBucket[t.cat] = { total: 0, groups: {} };
+      statsByBucket[t.cat].total += Math.abs(t.amount);
+      if (!statsByBucket[t.cat].groups[t.group]) statsByBucket[t.cat].groups[t.group] = { count: 0, total: 0 };
+      statsByBucket[t.cat].groups[t.group].count += 1;
+      statsByBucket[t.cat].groups[t.group].total += Math.abs(t.amount);
+    });
+
+    body.innerHTML = `
+      <section class="sheet">
+        <div class="sheet-head">
+          <div class="sheet-title">1. Flow Types, Buckets &amp; Merchant Groups (Presets + Custom)</div>
+          <span class="status-badge flow-investment">Invested (Excluded from Spending): <strong class="num ${h?'masked':''}">${h?MASK:fmtFull(invOutflow)}</strong></span>
+        </div>
+
+        <!-- Flow Types (Presets + Create Your Own) -->
+        <div style="padding-bottom:14px;margin-bottom:14px;border-bottom:1px solid #ebe6db;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+            <strong style="font-size:12px;color:#5b6661;text-transform:uppercase;letter-spacing:0.05em;">Flow Types</strong>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <input id="new-flow-name" class="ed-input" style="width:155px;" placeholder="New type (e.g. Reimbursable)" />
+              <select id="new-flow-beh" class="ed-select">
+                <option value="spending">Counts as Spending</option>
+                <option value="invested">Counts as Invested</option>
+                <option value="neutral">Excluded / Neutral</option>
+                <option value="income">Counts as Income</option>
+              </select>
+              <button class="pill-btn primary" onclick="addFlowType()">+ Add Type</button>
+            </div>
+          </div>
+          <div class="chip-row">
+            ${FLOW_TYPES.map((ft, fi) => `
+              <span class="type-chip ${getFlowClass(ft.name)}">
+                <span>${ft.name}</span>
+                <span style="opacity:0.7;font-weight:500;">· ${ft.behavior}</span>
+                ${ft.preset ? '' : `<button onclick="deleteFlowType(${fi})" style="margin-left:2px;color:#a62c2b;">✕</button>`}
+              </span>`).join("")}
+          </div>
+        </div>
+
+        <!-- Parent Buckets & Nested Merchant Groups (Presets + Create Your Own) -->
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+          <strong style="font-size:12px;color:#5b6661;text-transform:uppercase;letter-spacing:0.05em;">Buckets &amp; Merchant Groups</strong>
+          <div style="display:flex;gap:6px;">
+            <input id="new-bucket-name" class="ed-input" style="width:170px;" placeholder="New bucket (e.g. Coffee, Car)" />
+            <button class="pill-btn primary" onclick="addBucket()">+ Add Bucket</button>
+          </div>
+        </div>
+        <div class="rollup-grid">
+          ${BUCKETS.map((b, bi) => {
+            const st = statsByBucket[b.name] || { total: 0, groups: {} };
+            return `
+            <div class="rollup-card">
+              <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px;gap:6px;">
+                <div>
+                  <strong class="serif" style="font-size:15px;color:#133c35;">${b.name}</strong>
+                  ${b.preset ? '' : `<button class="btn-del" style="font-size:10.5px;padding:1px 5px;" onclick="deleteBucket(${bi})">✕</button>`}
+                </div>
+                <strong class="num ${h?'masked':''}" style="font-size:13.5px;">${h?MASK:fmtFull(st.total)}</strong>
+              </div>
+              <div>
+                ${b.groups.map((gName, gi) => {
+                  const gSt = st.groups[gName];
+                  return `
+                  <span class="rollup-chip">
+                    <strong>${gName}</strong>
+                    ${gSt ? `<span style="color:#6b7570;">(${gSt.count})</span><span class="num ${h?'masked':''}" style="color:#133c35;font-weight:700;">${h?MASK:fmtFull(gSt.total)}</span>` : ''}
+                    <button onclick="deleteGroupFromBucket(${bi},${gi})" style="color:#8c9691;font-size:10px;margin-left:2px;" title="Remove group">✕</button>
+                  </span>`;
+                }).join("")}
+              </div>
+              <div class="inline-add">
+                <input id="add-grp-${bi}" class="ed-input" placeholder="Add group to ${b.name}..." onkeydown="if(event.key==='Enter') addGroupToBucket(${bi})" />
+                <button class="pill-btn" style="padding:3px 9px;font-size:11px;" onclick="addGroupToBucket(${bi})">+ Group</button>
+              </div>
+            </div>`;
+          }).join("")}
+        </div>
+      </section>
+
+      <section class="sheet">
+        <div class="sheet-head">
+          <div class="sheet-title">2. Auto-Assign Rules</div>
+          <button class="pill-btn primary" onclick="applyAllRules()">Run Rules on All Transactions</button>
+        </div>
+        <div style="display:grid;grid-template-columns:1.2fr 0.9fr 1fr 1fr auto;gap:8px;margin-bottom:14px;padding:10px 12px;border-radius:10px;background:#faf8f3;border:1px solid #e6e0d3;">
+          <input id="new-rule-pat" class="ed-input" placeholder='Match text (e.g. "CHIPOTLE")' />
+          <select id="new-rule-flow" class="ed-select">
+            ${FLOW_TYPES.map(ft => `<option value="${ft.name}">${ft.name}</option>`).join("")}
+          </select>
+          <input id="new-rule-group" class="ed-input" list="groups-datalist" placeholder="Merchant Group" />
+          <select id="new-rule-bucket" class="ed-select">
+            ${BUCKETS.map(b => `<option value="${b.name}">${b.name}</option>`).join("")}
+          </select>
+          <button class="pill-btn primary" onclick="addRule()">+ Add Rule</button>
+        </div>
+        <datalist id="groups-datalist">${allGroups.map(g => `<option value="${g}">`).join("")}</datalist>
+        <div class="table-scroll">
+        <table class="ledger-table">
+          <thead>
+            <tr>
+              <th>Description Contains</th>
+              <th>Flow Type</th>
+              <th>Merchant Group</th>
+              <th>Parent Bucket</th>
+              <th style="text-align:right;">Matched</th>
+              <th style="text-align:right;"></th>
+            </tr>
+          </thead>
+          <tbody>
+            ${RULES.map((r, ri) => {
+              const matched = TRANSACTIONS.filter(t => t.desc.toUpperCase().includes(r.pattern.toUpperCase()));
+              const sum = matched.reduce((s, t) => s + Math.abs(t.amount), 0);
+              return `
+                <tr>
+                  <td><input class="ed-input" style="width:165px;" value="${r.pattern}" onchange="editRule(${ri},'pattern',this.value)" /></td>
+                  <td>
+                    <select class="ed-select" onchange="editRule(${ri},'flowType',this.value)">
+                      ${FLOW_TYPES.map(ft => `<option value="${ft.name}" ${r.flowType===ft.name?'selected':''}>${ft.name}</option>`).join("")}
+                    </select>
+                  </td>
+                  <td><input class="ed-input" style="width:145px;" list="groups-datalist" value="${r.group}" onchange="editRule(${ri},'group',this.value)" /></td>
+                  <td>
+                    <select class="ed-select" onchange="editRule(${ri},'bucket',this.value)">
+                      ${BUCKETS.map(b => `<option value="${b.name}" ${r.bucket===b.name?'selected':''}>${b.name}</option>`).join("")}
+                    </select>
+                  </td>
+                  <td class="num" style="text-align:right;white-space:nowrap;font-size:12px;color:#5b6661;">
+                    <strong>${matched.length}</strong> txns · <strong class="${h?'masked':''}" style="color:#133c35;">${h?MASK:fmtFull(sum)}</strong>
+                  </td>
+                  <td style="text-align:right;"><button class="btn-del" onclick="deleteRule(${ri})">Delete</button></td>
+                </tr>`;
+            }).join("")}
+          </tbody>
+        </table>
+        </div>
+      </section>
+
+      <section class="sheet">
+        <div class="sheet-head">
+          <div class="sheet-title">3. Transactions Editor (${TRANSACTIONS.length})</div>
+          <button class="pill-btn primary" onclick="addTransaction()">+ Add Transaction</button>
+        </div>
+        <div class="table-scroll">
+        <table class="ledger-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Description</th>
+              <th>Flow Type</th>
+              <th>Group</th>
+              <th>Bucket</th>
+              <th>Account</th>
+              <th style="text-align:right;">Amount</th>
+              <th style="text-align:right;"></th>
+            </tr>
+          </thead>
+          <tbody>
+            ${TRANSACTIONS.map((t, i) => `
+              <tr>
+                <td><input class="ed-input num" style="width:98px;" value="${t.date}" onchange="editTx(${i},'date',this.value)" /></td>
+                <td><input class="ed-input" style="width:190px;" value="${t.desc}" onchange="editTx(${i},'desc',this.value)" /></td>
+                <td>
+                  <select class="ed-select ${getFlowClass(t.flowType)}" onchange="editTx(${i},'flowType',this.value)">
+                    ${FLOW_TYPES.map(ft => `<option value="${ft.name}" ${t.flowType===ft.name?'selected':''}>${ft.name}</option>`).join("")}
+                  </select>
+                </td>
+                <td><input class="ed-input" style="width:118px;" list="groups-datalist" value="${t.group || ''}" onchange="editTx(${i},'group',this.value)" /></td>
+                <td>
+                  <select class="ed-select" style="width:106px;" onchange="editTx(${i},'cat',this.value)">
+                    ${BUCKETS.map(b => `<option value="${b.name}" ${t.cat===b.name?'selected':''}>${b.name}</option>`).join("")}
+                  </select>
+                </td>
+                <td>
+                  <select class="ed-select" style="width:142px;" onchange="editTx(${i},'acct',this.value)">
+                    ${ACCOUNTS.map(a => `<option value="${a.id}" ${t.acct===a.id?'selected':''}>${a.inst} ${a.name}</option>`).join("")}
+                  </select>
+                </td>
+                <td style="text-align:right;"><input class="ed-input sm num ${h?'masked':''}" value="${h?MASK:t.amount}" ${h?'disabled':''} onchange="editTx(${i},'amount',this.value)" /></td>
+                <td style="text-align:right;white-space:nowrap;">
+                  <button class="pill-btn" style="padding:2px 7px;font-size:10.5px;margin-right:4px;" onclick="createRuleFromTx(${i})" title="Create auto-assign rule from this transaction">+ Rule</button>
+                  <button class="btn-del" onclick="deleteTx(${i})">✕</button>
+                </td>
+              </tr>`).join("")}
+          </tbody>
+        </table>
+        </div>
+      </section>`;
+  } else {
+    body.innerHTML = `
+      <section class="sheet">
+        <div class="sheet-head">
+          <div class="sheet-title">Accounts Registry (${ACCOUNTS.length})</div>
+          <span class="num ${h?'masked':''}" style="font-size:13px;font-weight:700;color:#133c35;">Total: ${h?MASK_LG:fmtFull(ACCOUNTS.reduce((s,a)=>s+a.balance,0))}</span>
+        </div>
+        <table class="ledger-table">
+          <thead>
+            <tr>
+              <th>Institution</th>
+              <th>Account Name</th>
+              <th>Last 4</th>
+              <th>Group</th>
+              <th>Tax Bucket</th>
+              <th style="text-align:right;">Current Balance</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${ACCOUNTS.map((a, i) => `
+              <tr>
+                <td><input class="ed-input" style="width:110px;" value="${a.inst}" onchange="editAccountMeta(${i},'inst',this.value)" /></td>
+                <td><input class="ed-input" style="width:165px;" value="${a.name}" onchange="editAccountMeta(${i},'name',this.value)" /></td>
+                <td><input class="ed-input num" style="width:74px;" value="${a.mask}" onchange="editAccountMeta(${i},'mask',this.value)" /></td>
+                <td>
+                  <select class="ed-select" onchange="editAccountMeta(${i},'group',this.value)">
+                    ${["Cash","Brokerage","Retirement"].map(g => `<option ${a.group===g?'selected':''}>${g}</option>`).join("")}
+                  </select>
+                </td>
+                <td>
+                  <select class="ed-select" onchange="editAccountMeta(${i},'tax',this.value)">
+                    ${["Taxable","Tax-Deferred","Tax-Free"].map(tb => `<option ${a.tax===tb?'selected':''}>${tb}</option>`).join("")}
+                  </select>
+                </td>
+                <td style="text-align:right;"><input class="ed-input sm num ${h?'masked':''}" style="width:118px;" value="${h?MASK:a.balance}" ${h?'disabled':''} onchange="editAccountMeta(${i},'balance',this.value)" /></td>
+              </tr>`).join("")}
+          </tbody>
+        </table>
+      </section>`;
+  }
+}
+
+// Data Editor Mutations (all propagate live to Overview & Income!)
+function setDataTab(dt) { state.dataTab = dt; renderDataPage(); }
+function selectRateAccount(id) { state.rateAcctId = id; renderDataPage(); }
+function editIncomeCfg(key, raw) {
+  INCOME_CONFIG[key] = Number(String(raw).replace(/[^0-9.]/g, "")) || 0;
+  renderDataPage();
+  flashSaved("Yearly baseline updated");
+}
+function applyBaselineToFuture() {
+  const perCheck = +(INCOME_CONFIG.baseSalary / INCOME_CONFIG.paychecksPerYear).toFixed(2);
+  let cumWages = 0;
+  MONTHLY_INCOME_2026.forEach((m, i) => {
+    if (m.status === "actual") {
+      cumWages += m.pay + m.bonus;
+    } else {
+      m.pay = Math.round(perCheck * m.checks);
+      if (i === INCOME_CONFIG.bonusMonthIdx) m.bonus = INCOME_CONFIG.annualBonus;
+      const wages = m.pay + m.bonus;
+      const taxableSS = Math.max(0, Math.min(wages, INCOME_CONFIG.ssWageCap - cumWages));
+      m.preTax = Math.round((INCOME_CONFIG.preTaxAnnual / INCOME_CONFIG.paychecksPerYear) * m.checks);
+      m.fed = Math.round(wages * (INCOME_CONFIG.fedRatePct / 100));
+      m.state = Math.round(wages * (INCOME_CONFIG.stateRatePct / 100));
+      m.ss = Math.round(taxableSS * (INCOME_CONFIG.ssRatePct / 100));
+      m.med = Math.round(wages * (INCOME_CONFIG.medRatePct / 100));
+      cumWages += wages;
+    }
+  });
+  PAYSTUBS.forEach(p => {
+    if (p.status !== "actual" && p.type === "paycheck") {
+      p.gross = perCheck;
+      p.fed = +(perCheck * (INCOME_CONFIG.fedRatePct / 100)).toFixed(2);
+      p.state = +(perCheck * (INCOME_CONFIG.stateRatePct / 100)).toFixed(2);
+      p.med = +(perCheck * (INCOME_CONFIG.medRatePct / 100)).toFixed(2);
+      p.net = +(p.gross - p.preTax - p.fed - p.state - p.ss - p.med).toFixed(2);
+    }
+  });
+  renderDataPage();
+  flashSaved("Applied baseline + tax/FICA rates to projected periods");
+}
+function recalcAllProjectedFica() {
+  let cumWages = 0;
+  MONTHLY_INCOME_2026.forEach(m => {
+    const wages = m.pay + m.bonus;
+    const taxableSS = Math.max(0, Math.min(wages, INCOME_CONFIG.ssWageCap - cumWages));
+    m.ss = Math.round(taxableSS * (INCOME_CONFIG.ssRatePct / 100));
+    m.med = Math.round(wages * (INCOME_CONFIG.medRatePct / 100));
+    cumWages += wages;
+  });
+  renderDataPage();
+  flashSaved("Recalculated SS (with OASDI cap) & Medicare across all 12 months");
+}
+function toggleMonthStatus(idx) {
+  const m = MONTHLY_INCOME_2026[idx];
+  m.status = m.status === "actual" ? "est" : "actual";
+  renderDataPage();
+  flashSaved(`${m.m} marked ${m.status}`);
+}
+function editMonthField(idx, field, raw) {
+  MONTHLY_INCOME_2026[idx][field] = Math.max(0, Number(String(raw).replace(/[^0-9.]/g, "")) || 0);
+  renderDataPage();
+  flashSaved(`Updated ${MONTHLY_INCOME_2026[idx].m} ${field}`);
+}
+function toggleStubStatus(idx) {
+  PAYSTUBS[idx].status = PAYSTUBS[idx].status === "actual" ? "est" : "actual";
+  renderDataPage();
+}
+function editStub(idx, field, raw) {
+  const p = PAYSTUBS[idx];
+  p[field] = (field === "date" || field === "source") ? raw : (Number(String(raw).replace(/[^0-9.-]/g, "")) || 0);
+  p.net = +(p.gross - p.preTax - p.fed - p.state - p.ss - p.med).toFixed(2);
+  renderDataPage();
+  flashSaved("Paycheck recalculated");
+}
+function addPaystub() {
+  const perCheck = +(INCOME_CONFIG.baseSalary / INCOME_CONFIG.paychecksPerYear).toFixed(2);
+  PAYSTUBS.unshift({ id:"ps-"+Date.now(), date:"Dec 26, 2026", source:"Acme Corp · Bi-Weekly Paycheck", type:"paycheck", status:"est", gross:perCheck, preTax:1069.23, fed:918.40, state:304.60, ss:0, med:+(perCheck*0.0145).toFixed(2), net:+(perCheck - 1069.23 - 918.40 - 304.60 - perCheck*0.0145).toFixed(2) });
+  renderDataPage();
+  flashSaved("Added paycheck");
+}
+function editAccountRate(idx, field, raw) {
+  ACCOUNTS[idx][field] = Math.max(0, Number(String(raw).replace(/[^0-9.]/g, "")) || 0);
+  renderDataPage();
+  flashSaved(`Updated ${ACCOUNTS[idx].inst} ${ACCOUNTS[idx].name}`);
+}
+function editMonthlyRate(acctId, monthIdx, raw) {
+  const a = ACCOUNTS.find(x => x.id === acctId);
+  if (!a) return;
+  a.monthlyRates[monthIdx] = Math.max(0, Number(raw) || 0);
+  if (monthIdx === 10) a.annualRate = a.monthlyRates[monthIdx];
+  renderDataPage();
+  flashSaved(`${MONTH_NAMES[monthIdx]} rate set to ${a.monthlyRates[monthIdx]}%`);
+}
+function fillForwardRate(acctId) {
+  const a = ACCOUNTS.find(x => x.id === acctId);
+  if (!a) return;
+  a.monthlyRates[11] = a.monthlyRates[10];
+  renderDataPage();
+  flashSaved("Carried Nov rate into Dec");
+}
+function addFlowType() {
+  const name = (document.getElementById("new-flow-name").value || "").trim();
+  const behavior = document.getElementById("new-flow-beh").value;
+  if (!name || FLOW_TYPES.some(f => f.name.toLowerCase() === name.toLowerCase())) return;
+  FLOW_TYPES.push({ name, behavior, preset: false });
+  renderDataPage();
+  flashSaved(`Added flow type "${name}" (${behavior})`);
+}
+function deleteFlowType(idx) {
+  const removed = FLOW_TYPES.splice(idx, 1)[0];
+  renderDataPage();
+  flashSaved(`Removed flow type "${removed.name}"`);
+}
+function addBucket() {
+  const name = (document.getElementById("new-bucket-name").value || "").trim();
+  if (!name || BUCKETS.some(b => b.name.toLowerCase() === name.toLowerCase())) return;
+  BUCKETS.unshift({ name, preset: false, groups: [] });
+  renderDataPage();
+  flashSaved(`Created bucket "${name}"`);
+}
+function deleteBucket(idx) {
+  const removed = BUCKETS.splice(idx, 1)[0];
+  renderDataPage();
+  flashSaved(`Removed bucket "${removed.name}"`);
+}
+function addGroupToBucket(bi) {
+  const inp = document.getElementById("add-grp-" + bi);
+  const name = (inp && inp.value || "").trim();
+  if (!name) return;
+  if (!BUCKETS[bi].groups.includes(name)) BUCKETS[bi].groups.push(name);
+  renderDataPage();
+  flashSaved(`Added group "${name}" to ${BUCKETS[bi].name}`);
+}
+function deleteGroupFromBucket(bi, gi) {
+  BUCKETS[bi].groups.splice(gi, 1);
+  renderDataPage();
+  flashSaved("Group removed");
+}
+function ensureGroupInBucket(bucketName, groupName) {
+  if (!bucketName || !groupName) return;
+  let b = BUCKETS.find(x => x.name === bucketName);
+  if (!b) { b = { name: bucketName, preset: false, groups: [] }; BUCKETS.push(b); }
+  if (!b.groups.includes(groupName)) b.groups.push(groupName);
+}
+function applyAllRules() {
+  let count = 0;
+  TRANSACTIONS.forEach(t => {
+    const descUp = t.desc.toUpperCase();
+    const match = RULES.find(r => r.pattern && descUp.includes(r.pattern.toUpperCase()));
+    if (match) {
+      t.flowType = match.flowType;
+      t.group = match.group;
+      t.cat = match.bucket;
+      count++;
+    }
+  });
+  renderDataPage();
+  flashSaved(`Auto-assigned ${count} transactions from ${RULES.length} rules`);
+}
+function addRule() {
+  const pat = (document.getElementById("new-rule-pat").value || "").trim();
+  const flowType = document.getElementById("new-rule-flow").value;
+  const group = (document.getElementById("new-rule-group").value || "").trim() || pat;
+  const bucket = (document.getElementById("new-rule-bucket").value || "").trim() || (flowType === "Investment" ? "Investments" : "General");
+  if (!pat) return;
+  RULES.unshift({ id:"r-"+Date.now(), pattern:pat.toUpperCase(), flowType, group, bucket });
+  ensureGroupInBucket(bucket, group);
+  applyAllRules();
+}
+function editRule(idx, field, val) {
+  RULES[idx][field] = field === "pattern" ? val.trim().toUpperCase() : val;
+  ensureGroupInBucket(RULES[idx].bucket, RULES[idx].group);
+  applyAllRules();
+}
+function deleteRule(idx) {
+  RULES.splice(idx, 1);
+  renderDataPage();
+  flashSaved("Rule deleted");
+}
+function createRuleFromTx(idx) {
+  const t = TRANSACTIONS[idx];
+  const token = t.desc.split(" ").slice(0, 2).join(" ").toUpperCase();
+  if (!RULES.some(r => r.pattern === token)) {
+    RULES.unshift({ id:"r-"+Date.now(), pattern:token, flowType:t.flowType, group:t.group || token, bucket:t.cat });
+  }
+  applyAllRules();
+}
+function editTx(idx, field, raw) {
+  const t = TRANSACTIONS[idx];
+  if (field === "amount") t.amount = Number(String(raw).replace(/[^0-9.-]/g, "")) || 0;
+  else if (field === "acct") {
+    t.acct = raw;
+    const a = ACCOUNTS.find(x => x.id === raw);
+    if (a) t.acctLabel = `${a.inst} ${a.name} (${a.mask})`;
+  } else t[field] = raw;
+  renderDataPage();
+  flashSaved("Transaction updated");
+}
+function deleteTx(idx) {
+  TRANSACTIONS.splice(idx, 1);
+  renderDataPage();
+  flashSaved("Transaction deleted");
+}
+function addTransaction() {
+  TRANSACTIONS.unshift({ date:"Nov 29, 2026", desc:"DUNKIN #99104", acct:"amex-checking", acctLabel:"Amex HY Check (...7710)", flowType:"Expense", group:"Dunkin Donuts", cat:"Food", amount:-5.85, bal:15588.48 });
+  applyAllRules();
+}
+function editAccountMeta(idx, field, raw) {
+  ACCOUNTS[idx][field] = field === "balance" ? (Number(String(raw).replace(/[^0-9.-]/g, "")) || 0) : raw;
+  renderDataPage();
+  flashSaved("Account updated");
+}
+
+function selectPaystub(id) {
+  state.selectedStubId = id;
+  state.incMode = "stub";
+  document.querySelectorAll("#inc-mode-seg button").forEach(b => b.classList.toggle("active", b.dataset.m === "stub"));
+  renderIncomePage();
+}
+
+function setPage(page, scrollTarget = null) {
+  state.page = page;
+  document.getElementById("page-overview").classList.toggle("active", page === "overview");
+  document.getElementById("page-income").classList.toggle("active", page === "income");
+  document.getElementById("page-data").classList.toggle("active", page === "data");
+  document.querySelectorAll("#nav-tabs button").forEach(b => {
+    const nav = b.dataset.nav;
+    const isAct = (page === "income" && nav === "income") || (page === "data" && nav === "data") || (page === "overview" && !scrollTarget && nav === "overview") || (scrollTarget && nav === scrollTarget.replace("sec-",""));
+    b.classList.toggle("active", isAct);
+  });
+  render();
+  if (scrollTarget) {
+    requestAnimationFrame(() => document.getElementById(scrollTarget)?.scrollIntoView({ behavior:"smooth", block:"start" }));
+  } else {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+}
+
+function render() {
+  const h = state.hideAmounts;
+  const pBtn = document.getElementById("privacy-toggle");
+  pBtn.textContent = h ? "Amounts Hidden" : "Hide Amounts";
+  pBtn.classList.toggle("privacy-on", h);
+
+  const setMask = (id, val, maskStr = MASK) => {
+    const el = document.getElementById(id);
+    el.textContent = h ? maskStr : val;
+    el.classList.toggle("masked", h);
+  };
+  setMask("hero-nw", "$442,180.42", MASK_LG);
+  document.getElementById("hero-delta").textContent = h ? "+14.1% past 12 months" : "+$54,680.18 (+14.1%) past 12 months";
+
+  setMask("kpi-cash", "$86,480");
+  setMask("kpi-brok", "$143,200");
+  document.getElementById("kpi-brok-delta").textContent = h ? "+13.2% YTD" : "+$18,920 YTD";
+  setMask("kpi-ret", "$212,500");
+  document.getElementById("kpi-ret-delta").textContent = h ? "+13.5% YTD" : "+$27,440 YTD";
+
+  setMask("asset-mix-total", "$442,180");
+  setMask("sum-401k", "$148,400.00");
+  setMask("sum-taxfree", "$64,100.00");
+  setMask("sum-brok", "$143,200.00");
+  setMask("sum-cash", "$86,480.42");
+  setMask("sum-saved", "+$44,120.00");
+  setMask("sum-nw", "$442,180.42", MASK_LG);
+
+  if (state.page === "income") {
+    renderIncomePage();
+    return;
+  }
+  if (state.page === "data") {
+    renderDataPage();
+    return;
+  }
+
+  // Recompute dynamic totals from ACCOUNTS for Overview
+  const totCash = ACCOUNTS.filter(a => a.group === "Cash").reduce((s, a) => s + a.balance, 0);
+  const totBrok = ACCOUNTS.filter(a => a.group === "Brokerage").reduce((s, a) => s + a.balance, 0);
+  const totRet = ACCOUNTS.filter(a => a.group === "Retirement").reduce((s, a) => s + a.balance, 0);
+  const totNW = totCash + totBrok + totRet;
+  setMask("hero-nw", fmtFull(totNW), MASK_LG);
+  setMask("kpi-cash", fmt(totCash));
+  setMask("kpi-brok", fmt(totBrok));
+  setMask("kpi-ret", fmt(totRet));
+  setMask("asset-mix-total", fmt(totNW));
+  setMask("sum-nw", fmtFull(totNW), MASK_LG);
+
+  renderNWChart();
+  renderDonut();
+  renderPerfChart();
+  renderGrowthChart();
+  renderMiddleRow();
+  renderCashflowChart();
+  renderSpending();
+
+  // Accounts
+  document.getElementById("acct-reset").style.display = state.selectedAcct ? "inline-block" : "none";
+  document.getElementById("acct-grid").innerHTML = ACCOUNTS.map(a => `
+    <div class="acct-card ${state.selectedAcct===a.id?'active':''}" onclick="selectAcct('${a.id}')">
+      <div class="acct-top">
+        <span class="acct-name">${a.inst} ${a.name}</span>
+        <span class="acct-mask num">${a.mask}</span>
+      </div>
+      <div class="acct-bal num ${h ? 'masked' : ''}">${h ? MASK : fmtFull(a.balance)}</div>
+      <div class="acct-foot">
+        <span>${a.rateType}: <strong class="num" style="color:#1b2420;">${a.annualRate}%</strong></span>
+        <span class="${h && a.stat2Hidden === MASK ? 'masked' : ''}">${h ? a.stat2Hidden : a.stat2}</span>
+      </div>
+    </div>`).join("");
+
+  // Transactions
+  const q = (document.getElementById("tx-search")?.value || "").toLowerCase();
+  const acctObj = ACCOUNTS.find(a => a.id === state.selectedAcct);
+  let title = "Account Activity";
+  if (acctObj) title = `${acctObj.inst} ${acctObj.name} (${acctObj.mask})`;
+  else if (state.selectedCat) title = `Account Activity · ${state.selectedCat}`;
+  document.getElementById("tx-title").textContent = title;
+
+  let txs = TRANSACTIONS;
+  if (acctObj) txs = txs.filter(t => t.acct === acctObj.id);
+  if (state.selectedCat) txs = txs.filter(t => t.cat.toLowerCase().includes(state.selectedCat.toLowerCase()));
+  if (q) txs = txs.filter(t => t.desc.toLowerCase().includes(q) || t.cat.toLowerCase().includes(q) || t.acctLabel.toLowerCase().includes(q));
+
+  document.getElementById("tx-body").innerHTML = txs.map(t => `
+    <tr>
+      <td class="num" style="color:#5b6661;white-space:nowrap;">${t.date}</td>
+      <td style="font-weight:600;">${t.desc}</td>
+      <td style="color:#5b6661;white-space:nowrap;">${t.acctLabel}</td>
+      <td><span class="status-badge ${getFlowClass(t.flowType)}" style="margin-right:5px;">${t.flowType}</span><span class="cat-tag">${t.group} · ${t.cat}</span></td>
+      <td class="num ${h ? 'masked' : ''}" style="text-align:right;font-weight:700;color:${t.amount>=0?'#12614d':'#1b2420'};">${h ? MASK : (t.amount>=0?'+':'') + fmtFull(t.amount)}</td>
+      <td class="num ${h ? 'masked' : ''}" style="text-align:right;color:#5b6661;">${h ? MASK : fmtFull(t.bal)}</td>
+    </tr>`).join("") || `<tr><td colspan="6" style="text-align:center;color:#6b7570;padding:18px;">No matching transactions.</td></tr>`;
+}
+
+function togglePrivacy() { state.hideAmounts = !state.hideAmounts; render(); }
+function selectAcct(id) { state.selectedAcct = state.selectedAcct === id ? null : id; state.selectedCat = null; render(); }
+function selectCategory(cat) { state.selectedCat = state.selectedCat === cat ? null : cat; state.selectedAcct = null; render(); }
+function openImportModal() { document.getElementById("import-modal").classList.add("open"); }
+function closeImportModal() { document.getElementById("import-modal").classList.remove("open"); }
+function simulateImport() {
+  const st = document.getElementById("import-status");
+  st.style.display = "block";
+  st.textContent = "Dec 2026 statements imported.";
+}
+
+document.getElementById("range-seg").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  state.range = Number(b.dataset.range);
+  document.querySelectorAll("#range-seg button").forEach(x => x.classList.toggle("active", x === b));
+  renderNWChart(); renderPerfChart(); renderGrowthChart();
+});
+document.getElementById("inc-mode-seg").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  state.incMode = b.dataset.m;
+  document.querySelectorAll("#inc-mode-seg button").forEach(x => x.classList.toggle("active", x === b));
+  renderIncomePage();
+});
+document.getElementById("proj-rate-seg").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  state.projRate = Number(b.dataset.r);
+  document.querySelectorAll("#proj-rate-seg button").forEach(x => x.classList.toggle("active", x === b));
+  renderIncomePage();
+});
+document.getElementById("proj-years-seg").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  state.projYears = Number(b.dataset.y);
+  document.querySelectorAll("#proj-years-seg button").forEach(x => x.classList.toggle("active", x === b));
+  renderIncomePage();
+});
+document.getElementById("nav-tabs").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const nav = b.dataset.nav;
+  if (nav === "income") setPage("income");
+  else if (nav === "data") setPage("data");
+  else {
+    const map = { overview:null, accounts:"sec-accounts", activity:"sec-activity" };
+    setPage("overview", map[nav]);
+  }
+});
+window.addEventListener("resize", () => {
+  if (state.page === "income") renderIncomePage();
+  else if (state.page === "overview") { renderNWChart(); renderPerfChart(); renderGrowthChart(); renderCashflowChart(); }
+});
+
+render();
+</script>
+</body>
+</html>
