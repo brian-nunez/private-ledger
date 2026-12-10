@@ -298,6 +298,8 @@ func TestDecodeEnvelopeValidationErrors(t *testing.T) {
 			raw:     "   \n\t ",
 			wantErr: jsonv1.ErrInvalidJSON,
 		},
+		{name: "malformed JSON", raw: `{"schema_version":`, wantErr: jsonv1.ErrInvalidJSON},
+		{name: "missing schema_version", raw: `{}`, wantErr: domain.ErrUnsupportedSchemaVersion},
 		{
 			name:    "schema_version non-integer type",
 			raw:     `{"schema_version":"1","payload_type":"statement","source":"s","payload":{}}`,

@@ -9,6 +9,49 @@ import (
 	"testing"
 )
 
+func TestMainDispatchesProcessInvocation(t *testing.T) {
+	t.Parallel()
+
+	original := process
+
+	t.Cleanup(func() { process = original })
+
+	for _, tc := range []struct {
+		arg      string
+		wantCode int
+	}{
+		{arg: "--help", wantCode: 0},
+		{arg: "unknown-command", wantCode: 1},
+	} {
+		var stdout, stderr bytes.Buffer
+
+		var exits []int
+
+		process = invocation{
+			args:   []string{tc.arg},
+			stdout: &stdout,
+			stderr: &stderr,
+			exit:   func(code int) { exits = append(exits, code) },
+		}
+
+		main()
+
+		if !slices.Equal(exits, []int{tc.wantCode}) {
+			t.Fatalf("%s exited with %v, want [%d]", tc.arg, exits, tc.wantCode)
+		}
+
+		if tc.wantCode == 0 &&
+			(!strings.HasPrefix(stdout.String(), "usage: ledger") || stderr.Len() != 0) {
+			t.Errorf("help wrote stdout=%q stderr=%q", stdout.String(), stderr.String())
+		}
+
+		if tc.wantCode == 1 &&
+			(!strings.Contains(stderr.String(), "unknown command") || stdout.Len() != 0) {
+			t.Errorf("unknown command wrote stdout=%q stderr=%q", stdout.String(), stderr.String())
+		}
+	}
+}
+
 func goldenFixturePath(t *testing.T, name string) string {
 	t.Helper()
 

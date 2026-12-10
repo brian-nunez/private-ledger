@@ -835,6 +835,24 @@ func TestEvaluateMissingPayloadBodies(t *testing.T) {
 	}
 }
 
+func TestEvaluateRejectsUnsupportedPayloadType(t *testing.T) {
+	t.Parallel()
+
+	payload := &schema.ImportPayload{SchemaVersion: 1, PayloadType: "unknown"}
+
+	report, err := verify.Evaluate(t.Context(), payload, newStubReader())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if blockingErr := report.BlockingError(); !errors.Is(
+		blockingErr,
+		domain.ErrInvalidPayloadType,
+	) {
+		t.Fatalf("blocking error = %v, want %v", blockingErr, domain.ErrInvalidPayloadType)
+	}
+}
+
 func TestEvaluateSnapshotZeroAsOfDateAndEmptyMask(t *testing.T) {
 	t.Parallel()
 

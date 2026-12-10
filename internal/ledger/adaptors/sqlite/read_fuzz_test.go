@@ -1,11 +1,13 @@
 package sqlite_test
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/brian-nunez/private-ledger/internal/ledger"
+	"github.com/brian-nunez/private-ledger/internal/storage/sqlitevault"
 )
 
 func FuzzListTransactionFilters(f *testing.F) {
@@ -69,6 +71,25 @@ VALUES ('tx-1', 'bank-a', 'fall ''26', '2026-11-01', 'first', 'first', 100, 'fp-
 
 		if !slices.Equal(ids, want) {
 			t.Errorf("ListTransactions(%q, %q) ids = %v, want %v", account, batch, ids, want)
+		}
+	})
+}
+
+func FuzzListTransactionsOnClosedVault(f *testing.F) {
+	f.Add("", "")
+	f.Add("bank-a", "winter")
+
+	repo, vault := openWriteRepoAt(f, ":memory:")
+	if err := vault.Close(); err != nil {
+		f.Fatal(err)
+	}
+
+	f.Fuzz(func(t *testing.T, account, batch string) {
+		filter := ledger.TransactionFilter{AccountID: account, BatchID: batch}
+
+		rows, err := repo.ListTransactions(t.Context(), filter)
+		if rows != nil || !errors.Is(err, sqlitevault.ErrVaultNotOpen) {
+			t.Fatalf("closed vault returned rows=%v, error=%v", rows, err)
 		}
 	})
 }

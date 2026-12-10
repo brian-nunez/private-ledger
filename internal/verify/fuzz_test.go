@@ -1,12 +1,52 @@
 package verify_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/brian-nunez/private-ledger/internal/domain"
 	"github.com/brian-nunez/private-ledger/internal/schema"
 	"github.com/brian-nunez/private-ledger/internal/verify"
 )
+
+func FuzzEvaluateFailure(f *testing.F) {
+	for i := range uint8(4) {
+		f.Add(i, "input")
+	}
+
+	readErr := errors.New("ledger lookup failed")
+
+	f.Fuzz(func(t *testing.T, mode uint8, raw string) {
+		payload := &schema.ImportPayload{
+			ArtifactSHA256: "artifact-" + raw,
+			PayloadType:    domain.PayloadTypeStatement,
+			Statement:      &schema.StatementPayload{Account: schema.AccountRef{Institution: raw}},
+		}
+		stub := newStubReader()
+
+		var reader verify.ExistingDataReader = stub
+
+		want := domain.ErrEmptyField
+
+		switch mode % 4 {
+		case 0:
+			payload = nil
+		case 1:
+			reader = nil
+		case 2:
+			stub.hasArtifactErr = readErr
+			want = readErr
+		default:
+			stub.findAccountErr = readErr
+			want = readErr
+		}
+
+		report, err := verify.Evaluate(t.Context(), payload, reader)
+		if report != nil || !errors.Is(err, want) {
+			t.Fatalf("Evaluate(%d) = (%v, %v), want %v", mode, report, err, want)
+		}
+	})
+}
 
 func FuzzEvaluate(f *testing.F) {
 	f.Add(

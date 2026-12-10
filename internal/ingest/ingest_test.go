@@ -219,6 +219,29 @@ func TestBatchTerminalStatesRejectAllTransitions(t *testing.T) {
 	}
 }
 
+func TestStagedAndVerifiedBatchesCanBeRejected(t *testing.T) {
+	t.Parallel()
+
+	for _, initial := range []domain.BatchStateName{domain.BatchStateStaged, domain.BatchStateVerified} {
+		t.Run(string(initial), func(t *testing.T) {
+			t.Parallel()
+
+			batch, err := ingest.NewBatch(domain.ImportBatch{ID: "b1", State: initial})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if rejectErr := batch.Reject(); rejectErr != nil {
+				t.Fatal(rejectErr)
+			}
+
+			if state := batch.StateName(); state != domain.BatchStateRejected {
+				t.Fatalf("state = %q, want rejected", state)
+			}
+		})
+	}
+}
+
 func TestBatchConcurrentCommitExactlyOneSucceeds(t *testing.T) {
 	t.Parallel()
 
