@@ -161,9 +161,6 @@ func (d *Decoder) buildImportPayload(
 	}
 
 	payloadType := domain.PayloadType(env.PayloadType)
-	if !payloadType.Valid() {
-		return nil, fmt.Errorf("payload_type %q: %w", env.PayloadType, domain.ErrInvalidPayloadType)
-	}
 
 	out := &schema.ImportPayload{
 		SchemaVersion:    schemaVer,

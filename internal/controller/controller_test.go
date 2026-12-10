@@ -1,6 +1,7 @@
 package controller_test
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -346,5 +347,109 @@ func TestControllerAuditObserverReceivesCommitRuleAndRollbackEvents(t *testing.T
 		return ev.Source == domain.AuditSourceRollback && ev.EntityID == importRes.Batch.ID
 	}) {
 		t.Fatalf("expected AuditObserver to receive rollback event, got %+v", auditObs.snapshot())
+	}
+}
+
+type cancelOnVerifiedObserver struct {
+	cancel context.CancelFunc
+}
+
+func (o *cancelOnVerifiedObserver) OnBatchTransition(event ingest.BatchEvent) {
+	if event.ToState == domain.BatchStateVerified {
+		o.cancel()
+	}
+}
+
+func TestControllerErrorPaths(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	tmpDir := t.TempDir()
+
+	if _, err := controller.NewBuilder().
+		WithVaultPath(tmpDir).
+		WithBatchObserver(nil).
+		WithAuditObserver(nil).
+		Build(ctx); err == nil {
+		t.Fatal("expected openVault error when vault path is a directory")
+	}
+
+	ctrl, err := controller.NewBuilder().
+		WithVaultPath(filepath.Join(tmpDir, "err_vault.db")).
+		Build(ctx)
+	if err != nil {
+		t.Fatalf("build controller: %v", err)
+	}
+
+	if _, err = ctrl.Verify(ctx, []byte("not-json"), "bad.json"); err == nil {
+		t.Fatal("expected Verify error on invalid JSON")
+	}
+
+	if _, err = ctrl.Import(ctx, []byte("not-json"), "bad.json"); err == nil {
+		t.Fatal("expected Import error on invalid JSON")
+	}
+
+	if _, err = ctrl.GetTransaction(ctx, "missing-tx"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("GetTransaction missing = %v, want ErrNotFound", err)
+	}
+
+	if _, err = ctrl.EditTransaction(
+		ctx,
+		"tx-1",
+		"invalid_field",
+		"val",
+		"reason",
+	); !errors.Is(err, ledger.ErrInvalidField) {
+		t.Fatalf("EditTransaction invalid field = %v, want ErrInvalidField", err)
+	}
+
+	if _, err = ctrl.ResetTransactionOverride(
+		ctx,
+		"tx-1",
+		"invalid_field",
+		"reason",
+	); !errors.Is(err, ledger.ErrInvalidField) {
+		t.Fatalf("ResetTransactionOverride invalid field = %v, want ErrInvalidField", err)
+	}
+
+	if err = ctrl.Close(); err != nil {
+		t.Fatalf("close controller: %v", err)
+	}
+
+	if _, err = ctrl.ListBatches(ctx); err == nil {
+		t.Fatal("expected ListBatches error on closed vault")
+	}
+
+	if _, err = ctrl.ListTransactions(ctx); err == nil {
+		t.Fatal("expected ListTransactions error on closed vault")
+	}
+
+	if _, err = ctrl.ListAuditEvents(ctx, "", ""); err == nil {
+		t.Fatal("expected ListAuditEvents error on closed vault")
+	}
+
+	importCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	commitFailCtrl, err := controller.NewBuilder().
+		WithVaultPath(filepath.Join(tmpDir, "commit_fail.db")).
+		WithBatchObserver(&cancelOnVerifiedObserver{cancel: cancel}).
+		Build(ctx)
+	if err != nil {
+		t.Fatalf("build commitFailCtrl: %v", err)
+	}
+
+	defer func() {
+		if closeErr := commitFailCtrl.Close(); closeErr != nil {
+			t.Errorf("close commitFailCtrl: %v", closeErr)
+		}
+	}()
+
+	raw := readGoldenFixture(t, "statement.json")
+	if _, err = commitFailCtrl.Import(importCtx, raw, "statement.json"); !errors.Is(
+		err,
+		context.Canceled,
+	) {
+		t.Fatalf("expected context.Canceled during commit, got %v", err)
 	}
 }

@@ -279,3 +279,412 @@ func TestDecodeRejectsNullAndTrailingJSON(t *testing.T) {
 		t.Fatalf("trailing json err = %v, want ErrInvalidJSON", err)
 	}
 }
+
+func TestDecodeEnvelopeValidationErrors(t *testing.T) {
+	t.Parallel()
+
+	dec, err := jsonv1.NewDecoderBuilder().WithUpcasters(nil).Build()
+	if err != nil {
+		t.Fatalf("Build with nil upcasters: %v", err)
+	}
+
+	cases := []struct {
+		name    string
+		raw     string
+		wantErr error
+	}{
+		{
+			name:    "empty input",
+			raw:     "   \n\t ",
+			wantErr: jsonv1.ErrInvalidJSON,
+		},
+		{
+			name:    "schema_version non-integer type",
+			raw:     `{"schema_version":"1","payload_type":"statement","source":"s","payload":{}}`,
+			wantErr: domain.ErrUnsupportedSchemaVersion,
+		},
+		{
+			name:    "schema_version float",
+			raw:     `{"schema_version":1.5,"payload_type":"statement","source":"s","payload":{}}`,
+			wantErr: domain.ErrUnsupportedSchemaVersion,
+		},
+		{
+			name:    "schema_version zero",
+			raw:     `{"schema_version":0,"payload_type":"statement","source":"s","payload":{}}`,
+			wantErr: domain.ErrUnsupportedSchemaVersion,
+		},
+		{
+			name:    "empty source",
+			raw:     `{"schema_version":1,"payload_type":"statement","source":"  ","payload":{}}`,
+			wantErr: domain.ErrEmptyField,
+		},
+		{
+			name:    "invalid exported_at",
+			raw:     `{"schema_version":1,"payload_type":"statement","source":"s","exported_at":"not-rfc3339","payload":{}}`,
+			wantErr: jsonv1.ErrInvalidJSON,
+		},
+		{
+			name:    "missing payload",
+			raw:     `{"schema_version":1,"payload_type":"statement","source":"s"}`,
+			wantErr: domain.ErrEmptyField,
+		},
+		{
+			name:    "invalid payload_type",
+			raw:     `{"schema_version":1,"payload_type":"unknown","source":"s","payload":{}}`,
+			wantErr: domain.ErrInvalidPayloadType,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if _, decErr := dec.Decode([]byte(tc.raw), tc.name+".json"); !errors.Is(
+				decErr,
+				tc.wantErr,
+			) {
+				t.Fatalf("Decode(%s) err = %v, want %v", tc.name, decErr, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestDecodeUpcasterReturnsError(t *testing.T) {
+	t.Parallel()
+
+	reg, err := schema.NewUpcasterRegistryWithVersion(2)
+	if err != nil {
+		t.Fatalf("NewUpcasterRegistryWithVersion: %v", err)
+	}
+
+	boom := errors.New("upcast failed")
+
+	if regErr := reg.Register(1, func(_ map[string]any) (map[string]any, error) {
+		return nil, boom
+	}); regErr != nil {
+		t.Fatalf("Register: %v", regErr)
+	}
+
+	dec, buildErr := jsonv1.NewDecoderBuilder().WithUpcasters(reg).Build()
+	if buildErr != nil {
+		t.Fatalf("Build: %v", buildErr)
+	}
+
+	if _, decErr := dec.Decode(
+		readFixture(t, "account_snapshot.json"),
+		"legacy.json",
+	); !errors.Is(decErr, boom) {
+		t.Fatalf("expected %v, got %v", boom, decErr)
+	}
+}
+
+func TestDecodeUpcasterReturnsUnmarshalableMap(t *testing.T) {
+	t.Parallel()
+
+	reg, err := schema.NewUpcasterRegistryWithVersion(2)
+	if err != nil {
+		t.Fatalf("NewUpcasterRegistryWithVersion: %v", err)
+	}
+
+	if regErr := reg.Register(1, func(raw map[string]any) (map[string]any, error) {
+		out := maps.Clone(raw)
+		out["bad"] = make(chan int)
+
+		return out, nil
+	}); regErr != nil {
+		t.Fatalf("Register: %v", regErr)
+	}
+
+	dec, buildErr := jsonv1.NewDecoderBuilder().WithUpcasters(reg).Build()
+	if buildErr != nil {
+		t.Fatalf("Build: %v", buildErr)
+	}
+
+	if _, decErr := dec.Decode(
+		readFixture(t, "account_snapshot.json"),
+		"legacy.json",
+	); decErr == nil {
+		t.Fatal("expected marshal error for unmarshalable upcaster output")
+	}
+}
+
+func TestDecodeStatementErrorsAndOptionalFields(t *testing.T) {
+	t.Parallel()
+
+	dec := newStrictDecoder(t)
+
+	validNoAPY := `{
+		"schema_version": 1,
+		"payload_type": "statement",
+		"source": "test",
+		"payload": {
+			"account": {"institution":"Amex","name":"Checking","account_group":"cash","tax_bucket":"taxable"},
+			"period": {"start_date":"2026-11-01","end_date":"2026-11-30"},
+			"transactions": []
+		}
+	}`
+
+	got, err := dec.Decode([]byte(validNoAPY), "no-apy.json")
+	if err != nil {
+		t.Fatalf("Decode valid statement without apy_pct: %v", err)
+	}
+
+	if got.Statement.APYPct != nil {
+		t.Fatalf("expected nil APYPct, got %v", *got.Statement.APYPct)
+	}
+
+	cases := []struct {
+		name    string
+		body    string
+		wantErr error
+	}{
+		{
+			name:    "invalid statement json",
+			body:    `{"unknown_field": true}`,
+			wantErr: jsonv1.ErrInvalidJSON,
+		},
+		{
+			name:    "missing account",
+			body:    `{"period":{"start_date":"2026-11-01","end_date":"2026-11-30"}}`,
+			wantErr: domain.ErrEmptyField,
+		},
+		{
+			name:    "empty institution",
+			body:    `{"account":{"institution":" ","name":"Checking","account_group":"cash","tax_bucket":"taxable"},"period":{"start_date":"2026-11-01","end_date":"2026-11-30"}}`,
+			wantErr: domain.ErrEmptyField,
+		},
+		{
+			name:    "empty name",
+			body:    `{"account":{"institution":"Amex","name":" ","account_group":"cash","tax_bucket":"taxable"},"period":{"start_date":"2026-11-01","end_date":"2026-11-30"}}`,
+			wantErr: domain.ErrEmptyField,
+		},
+		{
+			name:    "invalid account_group",
+			body:    `{"account":{"institution":"Amex","name":"Checking","account_group":"bad","tax_bucket":"taxable"},"period":{"start_date":"2026-11-01","end_date":"2026-11-30"}}`,
+			wantErr: domain.ErrInvalidEnum,
+		},
+		{
+			name:    "invalid tax_bucket",
+			body:    `{"account":{"institution":"Amex","name":"Checking","account_group":"cash","tax_bucket":"bad"},"period":{"start_date":"2026-11-01","end_date":"2026-11-30"}}`,
+			wantErr: domain.ErrInvalidEnum,
+		},
+		{
+			name:    "missing period",
+			body:    `{"account":{"institution":"Amex","name":"Checking","account_group":"cash","tax_bucket":"taxable"}}`,
+			wantErr: domain.ErrEmptyField,
+		},
+		{
+			name:    "missing period start_date",
+			body:    `{"account":{"institution":"Amex","name":"Checking","account_group":"cash","tax_bucket":"taxable"},"period":{"end_date":"2026-11-30"}}`,
+			wantErr: domain.ErrEmptyField,
+		},
+		{
+			name:    "missing period end_date",
+			body:    `{"account":{"institution":"Amex","name":"Checking","account_group":"cash","tax_bucket":"taxable"},"period":{"start_date":"2026-11-01"}}`,
+			wantErr: domain.ErrEmptyField,
+		},
+		{
+			name:    "tx missing posted_date",
+			body:    `{"account":{"institution":"Amex","name":"Checking","account_group":"cash","tax_bucket":"taxable"},"period":{"start_date":"2026-11-01","end_date":"2026-11-30"},"transactions":[{"description":"x","amount":"-1.00"}]}`,
+			wantErr: domain.ErrEmptyField,
+		},
+		{
+			name:    "tx empty description",
+			body:    `{"account":{"institution":"Amex","name":"Checking","account_group":"cash","tax_bucket":"taxable"},"period":{"start_date":"2026-11-01","end_date":"2026-11-30"},"transactions":[{"posted_date":"2026-11-10","description":" ","amount":"-1.00"}]}`,
+			wantErr: domain.ErrEmptyField,
+		},
+		{
+			name:    "tx missing amount",
+			body:    `{"account":{"institution":"Amex","name":"Checking","account_group":"cash","tax_bucket":"taxable"},"period":{"start_date":"2026-11-01","end_date":"2026-11-30"},"transactions":[{"posted_date":"2026-11-10","description":"x"}]}`,
+			wantErr: domain.ErrEmptyField,
+		},
+		{
+			name:    "invalid money string",
+			body:    `{"account":{"institution":"Amex","name":"Checking","account_group":"cash","tax_bucket":"taxable"},"period":{"start_date":"2026-11-01","end_date":"2026-11-30"},"opening_balance":"not-money"}`,
+			wantErr: domain.ErrInvalidMoney,
+		},
+		{
+			name:    "non-string rate",
+			body:    `{"account":{"institution":"Amex","name":"Checking","account_group":"cash","tax_bucket":"taxable"},"period":{"start_date":"2026-11-01","end_date":"2026-11-30"},"apy_pct":4.25}`,
+			wantErr: domain.ErrInvalidRate,
+		},
+		{
+			name:    "invalid rate string",
+			body:    `{"account":{"institution":"Amex","name":"Checking","account_group":"cash","tax_bucket":"taxable"},"period":{"start_date":"2026-11-01","end_date":"2026-11-30"},"apy_pct":"bad"}`,
+			wantErr: domain.ErrInvalidRate,
+		},
+		{
+			name:    "non-string date",
+			body:    `{"account":{"institution":"Amex","name":"Checking","account_group":"cash","tax_bucket":"taxable"},"period":{"start_date":20261101,"end_date":"2026-11-30"}}`,
+			wantErr: domain.ErrInvalidDate,
+		},
+		{
+			name:    "invalid date string",
+			body:    `{"account":{"institution":"Amex","name":"Checking","account_group":"cash","tax_bucket":"taxable"},"period":{"start_date":"2026-99-99","end_date":"2026-11-30"}}`,
+			wantErr: domain.ErrInvalidDate,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			raw := `{"schema_version":1,"payload_type":"statement","source":"test","payload":` + tc.body + `}`
+			if _, decErr := dec.Decode([]byte(raw), tc.name+".json"); !errors.Is(
+				decErr,
+				tc.wantErr,
+			) {
+				t.Fatalf("Decode(%s) err = %v, want %v", tc.name, decErr, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestDecodePayStubsErrors(t *testing.T) {
+	t.Parallel()
+
+	dec := newStrictDecoder(t)
+
+	cases := []struct {
+		name    string
+		body    string
+		wantErr error
+	}{
+		{
+			name:    "invalid json",
+			body:    `{"unknown_field": true}`,
+			wantErr: jsonv1.ErrInvalidJSON,
+		},
+		{
+			name:    "missing pay_date",
+			body:    `{"records":[{"source":"Acme","stub_type":"paycheck","status":"actual","gross":"10.00","pre_tax":"0","federal_tax":"0","state_tax":"0","social_security":"0","medicare":"0","net":"10.00"}]}`,
+			wantErr: domain.ErrEmptyField,
+		},
+		{
+			name:    "empty source",
+			body:    `{"records":[{"pay_date":"2026-11-28","source":" ","stub_type":"paycheck","status":"actual","gross":"10.00","pre_tax":"0","federal_tax":"0","state_tax":"0","social_security":"0","medicare":"0","net":"10.00"}]}`,
+			wantErr: domain.ErrEmptyField,
+		},
+		{
+			name:    "invalid stub_type",
+			body:    `{"records":[{"pay_date":"2026-11-28","source":"Acme","stub_type":"bad","status":"actual","gross":"10.00","pre_tax":"0","federal_tax":"0","state_tax":"0","social_security":"0","medicare":"0","net":"10.00"}]}`,
+			wantErr: domain.ErrInvalidEnum,
+		},
+		{
+			name:    "invalid status",
+			body:    `{"records":[{"pay_date":"2026-11-28","source":"Acme","stub_type":"paycheck","status":"bad","gross":"10.00","pre_tax":"0","federal_tax":"0","state_tax":"0","social_security":"0","medicare":"0","net":"10.00"}]}`,
+			wantErr: domain.ErrInvalidEnum,
+		},
+		{
+			name:    "missing gross",
+			body:    `{"records":[{"pay_date":"2026-11-28","source":"Acme","stub_type":"paycheck","status":"actual","pre_tax":"0","federal_tax":"0","state_tax":"0","social_security":"0","medicare":"0","net":"10.00"}]}`,
+			wantErr: domain.ErrEmptyField,
+		},
+		{
+			name:    "missing pre_tax",
+			body:    `{"records":[{"pay_date":"2026-11-28","source":"Acme","stub_type":"paycheck","status":"actual","gross":"10.00","federal_tax":"0","state_tax":"0","social_security":"0","medicare":"0","net":"10.00"}]}`,
+			wantErr: domain.ErrEmptyField,
+		},
+		{
+			name:    "missing federal_tax",
+			body:    `{"records":[{"pay_date":"2026-11-28","source":"Acme","stub_type":"paycheck","status":"actual","gross":"10.00","pre_tax":"0","state_tax":"0","social_security":"0","medicare":"0","net":"10.00"}]}`,
+			wantErr: domain.ErrEmptyField,
+		},
+		{
+			name:    "missing state_tax",
+			body:    `{"records":[{"pay_date":"2026-11-28","source":"Acme","stub_type":"paycheck","status":"actual","gross":"10.00","pre_tax":"0","federal_tax":"0","social_security":"0","medicare":"0","net":"10.00"}]}`,
+			wantErr: domain.ErrEmptyField,
+		},
+		{
+			name:    "missing social_security",
+			body:    `{"records":[{"pay_date":"2026-11-28","source":"Acme","stub_type":"paycheck","status":"actual","gross":"10.00","pre_tax":"0","federal_tax":"0","state_tax":"0","medicare":"0","net":"10.00"}]}`,
+			wantErr: domain.ErrEmptyField,
+		},
+		{
+			name:    "missing medicare",
+			body:    `{"records":[{"pay_date":"2026-11-28","source":"Acme","stub_type":"paycheck","status":"actual","gross":"10.00","pre_tax":"0","federal_tax":"0","state_tax":"0","social_security":"0","net":"10.00"}]}`,
+			wantErr: domain.ErrEmptyField,
+		},
+		{
+			name:    "missing net",
+			body:    `{"records":[{"pay_date":"2026-11-28","source":"Acme","stub_type":"paycheck","status":"actual","gross":"10.00","pre_tax":"0","federal_tax":"0","state_tax":"0","social_security":"0","medicare":"0"}]}`,
+			wantErr: domain.ErrEmptyField,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			raw := `{"schema_version":1,"payload_type":"pay_stubs","source":"test","payload":` + tc.body + `}`
+			if _, decErr := dec.Decode([]byte(raw), tc.name+".json"); !errors.Is(
+				decErr,
+				tc.wantErr,
+			) {
+				t.Fatalf("Decode(%s) err = %v, want %v", tc.name, decErr, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestDecodeAccountSnapshotErrors(t *testing.T) {
+	t.Parallel()
+
+	dec := newStrictDecoder(t)
+
+	cases := []struct {
+		name    string
+		body    string
+		wantErr error
+	}{
+		{
+			name:    "missing as_of_date",
+			body:    `{"accounts":[]}`,
+			wantErr: domain.ErrEmptyField,
+		},
+		{
+			name:    "empty institution",
+			body:    `{"as_of_date":"2026-11-30","accounts":[{"institution":" ","name":"HYSA","account_group":"cash","tax_bucket":"taxable","rate_type":"apy","balance":"10.00"}]}`,
+			wantErr: domain.ErrEmptyField,
+		},
+		{
+			name:    "empty name",
+			body:    `{"as_of_date":"2026-11-30","accounts":[{"institution":"Amex","name":" ","account_group":"cash","tax_bucket":"taxable","rate_type":"apy","balance":"10.00"}]}`,
+			wantErr: domain.ErrEmptyField,
+		},
+		{
+			name:    "invalid account_group",
+			body:    `{"as_of_date":"2026-11-30","accounts":[{"institution":"Amex","name":"HYSA","account_group":"bad","tax_bucket":"taxable","rate_type":"apy","balance":"10.00"}]}`,
+			wantErr: domain.ErrInvalidEnum,
+		},
+		{
+			name:    "invalid tax_bucket",
+			body:    `{"as_of_date":"2026-11-30","accounts":[{"institution":"Amex","name":"HYSA","account_group":"cash","tax_bucket":"bad","rate_type":"apy","balance":"10.00"}]}`,
+			wantErr: domain.ErrInvalidEnum,
+		},
+		{
+			name:    "invalid rate_type",
+			body:    `{"as_of_date":"2026-11-30","accounts":[{"institution":"Amex","name":"HYSA","account_group":"cash","tax_bucket":"taxable","rate_type":"bad","balance":"10.00"}]}`,
+			wantErr: domain.ErrInvalidEnum,
+		},
+		{
+			name:    "missing balance",
+			body:    `{"as_of_date":"2026-11-30","accounts":[{"institution":"Amex","name":"HYSA","account_group":"cash","tax_bucket":"taxable","rate_type":"apy"}]}`,
+			wantErr: domain.ErrEmptyField,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			raw := `{"schema_version":1,"payload_type":"account_snapshot","source":"test","payload":` + tc.body + `}`
+			if _, decErr := dec.Decode([]byte(raw), tc.name+".json"); !errors.Is(
+				decErr,
+				tc.wantErr,
+			) {
+				t.Fatalf("Decode(%s) err = %v, want %v", tc.name, decErr, tc.wantErr)
+			}
+		})
+	}
+}

@@ -104,6 +104,11 @@ func TestParseAndFormatMicroPctValid(t *testing.T) {
 		{raw: "0.005", want: 50, formatted: "0.005"},
 		{raw: "0.0001", want: 1, formatted: "0.0001"},
 		{raw: "-1.25", want: -12500, formatted: "-1.25"},
+		{
+			raw:       "-922337203685477.5808",
+			want:      domain.MicroPct(math.MinInt64),
+			formatted: "-922337203685477.5808",
+		},
 	}
 
 	for _, tc := range cases {
@@ -269,7 +274,7 @@ func TestParseDateInvalid(t *testing.T) {
 	invalid := []string{
 		"", "2026-11-3", "2026/11/30", "2026-00-10", "2026-13-10",
 		"2026-02-29", "1900-02-29", "2026-04-31", "0000-01-01",
-		"2026-11-30T00:00:00Z", "abcd-01-01",
+		"2026-11-30T00:00:00Z", "abcd-01-01", "2026-ab-01", "2026-01-ab",
 	}
 
 	for _, raw := range invalid {
@@ -380,6 +385,10 @@ func TestNewIDAndAccountKey(t *testing.T) {
 		t.Fatalf("unexpected IDs: %q, %q", id1, id2)
 	}
 
+	if _, randErr := domain.NewIDFromReader(errReader{err: errors.New("boom")}); randErr == nil {
+		t.Fatal("NewIDFromReader with failing reader must return an error")
+	}
+
 	key := domain.AccountKey("  Amex ", "High  Yield\tChecking", " 7710 ")
 	if key != "amex|high yield checking|7710" {
 		t.Fatalf("unexpected AccountKey: %q", key)
@@ -431,4 +440,12 @@ func TestFingerprints(t *testing.T) {
 	if stubExt1 == stubComp {
 		t.Fatal("external_id fingerprint must not collide with composite fingerprint")
 	}
+}
+
+type errReader struct {
+	err error
+}
+
+func (e errReader) Read(_ []byte) (int, error) {
+	return 0, e.err
 }

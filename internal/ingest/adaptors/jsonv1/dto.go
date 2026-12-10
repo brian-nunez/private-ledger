@@ -1,7 +1,6 @@
 package jsonv1
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 
@@ -95,14 +94,9 @@ type accountSnapshotDTO struct {
 }
 
 func (m *moneyString) UnmarshalJSON(data []byte) error {
-	trimmed := bytes.TrimSpace(data)
-	if len(trimmed) == 0 || trimmed[0] != '"' {
-		return fmt.Errorf("money value must be a JSON string: %w", domain.ErrInvalidMoney)
-	}
-
 	var raw string
-	if err := json.Unmarshal(trimmed, &raw); err != nil {
-		return fmt.Errorf("unmarshal money string: %w", domain.ErrInvalidMoney)
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return fmt.Errorf("money value must be a JSON string: %w", domain.ErrInvalidMoney)
 	}
 
 	parsed, err := domain.ParseMoney(raw)
@@ -116,14 +110,9 @@ func (m *moneyString) UnmarshalJSON(data []byte) error {
 }
 
 func (r *rateString) UnmarshalJSON(data []byte) error {
-	trimmed := bytes.TrimSpace(data)
-	if len(trimmed) == 0 || trimmed[0] != '"' {
-		return fmt.Errorf("rate value must be a JSON string: %w", domain.ErrInvalidRate)
-	}
-
 	var raw string
-	if err := json.Unmarshal(trimmed, &raw); err != nil {
-		return fmt.Errorf("unmarshal rate string: %w", domain.ErrInvalidRate)
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return fmt.Errorf("rate value must be a JSON string: %w", domain.ErrInvalidRate)
 	}
 
 	parsed, err := domain.ParseMicroPct(raw)
@@ -137,14 +126,9 @@ func (r *rateString) UnmarshalJSON(data []byte) error {
 }
 
 func (d *dateString) UnmarshalJSON(data []byte) error {
-	trimmed := bytes.TrimSpace(data)
-	if len(trimmed) == 0 || trimmed[0] != '"' {
-		return fmt.Errorf("date value must be a JSON string: %w", domain.ErrInvalidDate)
-	}
-
 	var raw string
-	if err := json.Unmarshal(trimmed, &raw); err != nil {
-		return fmt.Errorf("unmarshal date string: %w", domain.ErrInvalidDate)
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return fmt.Errorf("date value must be a JSON string: %w", domain.ErrInvalidDate)
 	}
 
 	parsed, err := domain.ParseDate(raw)

@@ -11,12 +11,16 @@ import (
 )
 
 type stubReader struct {
-	committedSHAs map[string]bool
-	accounts      map[string]domain.Account
-	latestStmts   map[string]domain.Statement
-	txByFP        map[string]domain.Transaction
-	stubByFP      map[string]domain.PayStub
-	err           error
+	committedSHAs  map[string]bool
+	accounts       map[string]domain.Account
+	latestStmts    map[string]domain.Statement
+	txByFP         map[string]domain.Transaction
+	stubByFP       map[string]domain.PayStub
+	hasArtifactErr error
+	findAccountErr error
+	latestStmtErr  error
+	findTxErr      error
+	findPayStubErr error
 }
 
 func newStubReader() *stubReader {
@@ -30,8 +34,8 @@ func newStubReader() *stubReader {
 }
 
 func (s *stubReader) HasCommittedArtifact(_ context.Context, sha256 string) (bool, error) {
-	if s.err != nil {
-		return false, s.err
+	if s.hasArtifactErr != nil {
+		return false, s.hasArtifactErr
 	}
 
 	return s.committedSHAs[sha256], nil
@@ -41,8 +45,8 @@ func (s *stubReader) FindAccountByKey(
 	_ context.Context,
 	institution, name, maskLast4 string,
 ) (domain.Account, bool, error) {
-	if s.err != nil {
-		return domain.Account{}, false, s.err
+	if s.findAccountErr != nil {
+		return domain.Account{}, false, s.findAccountErr
 	}
 
 	acct, ok := s.accounts[domain.AccountKey(institution, name, maskLast4)]
@@ -54,8 +58,8 @@ func (s *stubReader) LatestStatementForAccount(
 	_ context.Context,
 	accountID string,
 ) (domain.Statement, bool, error) {
-	if s.err != nil {
-		return domain.Statement{}, false, s.err
+	if s.latestStmtErr != nil {
+		return domain.Statement{}, false, s.latestStmtErr
 	}
 
 	stmt, ok := s.latestStmts[accountID]
@@ -67,8 +71,8 @@ func (s *stubReader) FindTransactionByFingerprint(
 	_ context.Context,
 	fingerprint string,
 ) (domain.Transaction, bool, error) {
-	if s.err != nil {
-		return domain.Transaction{}, false, s.err
+	if s.findTxErr != nil {
+		return domain.Transaction{}, false, s.findTxErr
 	}
 
 	tx, ok := s.txByFP[fingerprint]
@@ -80,8 +84,8 @@ func (s *stubReader) FindPayStubByFingerprint(
 	_ context.Context,
 	fingerprint string,
 ) (domain.PayStub, bool, error) {
-	if s.err != nil {
-		return domain.PayStub{}, false, s.err
+	if s.findPayStubErr != nil {
+		return domain.PayStub{}, false, s.findPayStubErr
 	}
 
 	ps, ok := s.stubByFP[fingerprint]
@@ -698,5 +702,211 @@ func TestEvaluateStatementOccurrenceIndexAndInvalidTransactions(t *testing.T) {
 
 	if len(invalidReport.Errors) != 2 {
 		t.Fatalf("expected 2 transaction validation errors, got %+v", invalidReport.Errors)
+	}
+}
+
+func TestEvaluateReaderErrors(t *testing.T) {
+	t.Parallel()
+
+	boom := errors.New("storage failure")
+
+	t.Run("HasCommittedArtifact error", func(t *testing.T) {
+		t.Parallel()
+
+		reader := newStubReader()
+		reader.hasArtifactErr = boom
+
+		if _, err := verify.Evaluate(t.Context(), validStatementPayload(t), reader); !errors.Is(
+			err,
+			boom,
+		) {
+			t.Fatalf("expected %v, got %v", boom, err)
+		}
+	})
+
+	t.Run("FindAccountByKey error", func(t *testing.T) {
+		t.Parallel()
+
+		reader := newStubReader()
+		reader.findAccountErr = boom
+
+		if _, err := verify.Evaluate(t.Context(), validStatementPayload(t), reader); !errors.Is(
+			err,
+			boom,
+		) {
+			t.Fatalf("expected %v, got %v", boom, err)
+		}
+	})
+
+	t.Run("LatestStatementForAccount error", func(t *testing.T) {
+		t.Parallel()
+
+		reader := newStubReader()
+		reader.accounts[domain.AccountKey("Amex", "Checking", "7710")] = domain.Account{
+			ID: "acct-1",
+		}
+		reader.latestStmtErr = boom
+
+		if _, err := verify.Evaluate(t.Context(), validStatementPayload(t), reader); !errors.Is(
+			err,
+			boom,
+		) {
+			t.Fatalf("expected %v, got %v", boom, err)
+		}
+	})
+
+	t.Run("FindTransactionByFingerprint error", func(t *testing.T) {
+		t.Parallel()
+
+		reader := newStubReader()
+		reader.accounts[domain.AccountKey("Amex", "Checking", "7710")] = domain.Account{
+			ID: "acct-1",
+		}
+		reader.findTxErr = boom
+
+		if _, err := verify.Evaluate(t.Context(), validStatementPayload(t), reader); !errors.Is(
+			err,
+			boom,
+		) {
+			t.Fatalf("expected %v, got %v", boom, err)
+		}
+	})
+
+	t.Run("FindPayStubByFingerprint error", func(t *testing.T) {
+		t.Parallel()
+
+		reader := newStubReader()
+		reader.findPayStubErr = boom
+
+		payload := &schema.ImportPayload{
+			SchemaVersion: 1,
+			PayloadType:   domain.PayloadTypePayStubs,
+			Source:        "adp",
+			PayStubs: &schema.PayStubsPayload{
+				Records: []schema.PayStubRecord{
+					{
+						PayDate:  mustDate(t, "2026-11-28"),
+						Source:   "Acme",
+						StubType: domain.StubTypePaycheck,
+						Status:   domain.StubStatusActual,
+						Gross:    1000,
+						Net:      1000,
+					},
+				},
+			},
+		}
+
+		if _, err := verify.Evaluate(t.Context(), payload, reader); !errors.Is(err, boom) {
+			t.Fatalf("expected %v, got %v", boom, err)
+		}
+	})
+}
+
+func TestEvaluateMissingPayloadBodies(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name        string
+		payloadType domain.PayloadType
+	}{
+		{name: "statement", payloadType: domain.PayloadTypeStatement},
+		{name: "pay_stubs", payloadType: domain.PayloadTypePayStubs},
+		{name: "account_snapshot", payloadType: domain.PayloadTypeAccountSnapshot},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			payload := &schema.ImportPayload{
+				SchemaVersion: 1,
+				PayloadType:   tc.payloadType,
+			}
+
+			report, err := verify.Evaluate(t.Context(), payload, newStubReader())
+			if err != nil {
+				t.Fatalf("Evaluate: %v", err)
+			}
+
+			if len(report.Errors) != 1 || report.Errors[0].Code != verify.CodeInvalidPayload {
+				t.Fatalf("expected CodeInvalidPayload, got %+v", report.Errors)
+			}
+		})
+	}
+}
+
+func TestEvaluateSnapshotZeroAsOfDateAndEmptyMask(t *testing.T) {
+	t.Parallel()
+
+	payload := &schema.ImportPayload{
+		SchemaVersion: 1,
+		PayloadType:   domain.PayloadTypeAccountSnapshot,
+		AccountSnapshot: &schema.AccountSnapshotPayload{
+			AsOfDate: domain.Date{},
+			Accounts: []schema.AccountSnapshotEntry{
+				{
+					Institution:  "Amex",
+					Name:         "Checking",
+					MaskLast4:    "",
+					AccountGroup: domain.AccountGroupCash,
+					TaxBucket:    domain.TaxBucketTaxable,
+					RateType:     domain.RateTypeAPY,
+				},
+			},
+		},
+	}
+
+	report, err := verify.Evaluate(t.Context(), payload, newStubReader())
+	if err != nil {
+		t.Fatalf("Evaluate: %v", err)
+	}
+
+	if len(report.Errors) != 1 || report.Errors[0].Field != "as_of_date" {
+		t.Fatalf("expected as_of_date error, got %+v", report.Errors)
+	}
+}
+
+func TestEvaluateStatementInvalidAccountRefAndZeroPeriod(t *testing.T) {
+	t.Parallel()
+
+	payload := validStatementPayload(t)
+	payload.Statement.Account = schema.AccountRef{
+		Institution:  " ",
+		Name:         "",
+		MaskLast4:    "123",
+		AccountGroup: domain.AccountGroup("bad"),
+		TaxBucket:    domain.TaxBucket("bad"),
+	}
+	payload.Statement.Period = schema.PeriodRange{
+		StartDate: domain.Date{},
+		EndDate:   domain.Date{},
+	}
+
+	report, err := verify.Evaluate(t.Context(), payload, newStubReader())
+	if err != nil {
+		t.Fatalf("Evaluate: %v", err)
+	}
+
+	if len(report.Errors) != 7 {
+		t.Fatalf("expected 7 validation errors, got %d: %+v", len(report.Errors), report.Errors)
+	}
+}
+
+func TestReportBlockingErrorFallback(t *testing.T) {
+	t.Parallel()
+
+	report := &verify.Report{
+		Errors: []verify.Issue{
+			{
+				Code:    verify.CodeEmptyField,
+				Field:   "source",
+				Message: "missing source",
+				Err:     nil,
+			},
+		},
+	}
+
+	if err := report.BlockingError(); !errors.Is(err, domain.ErrVerificationFailed) {
+		t.Fatalf("expected ErrVerificationFailed fallback, got %v", err)
 	}
 }

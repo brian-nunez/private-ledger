@@ -2,7 +2,6 @@ package ingest
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -79,6 +78,7 @@ type PipelineBuilder struct {
 	store     BatchStore
 	reader    verify.ExistingDataReader
 	observers []BatchObserver
+	idGen     func() (string, error)
 }
 
 // Pipeline coordinates decoding, verification, staging, committing, rejecting,
@@ -88,14 +88,7 @@ type Pipeline struct {
 	store     BatchStore
 	reader    verify.ExistingDataReader
 	observers []BatchObserver
-}
-
-type batchSummary struct {
-	Errors     int `json:"errors"`
-	Warnings   int `json:"warnings"`
-	ToAdd      int `json:"to_add"`
-	Duplicates int `json:"duplicates"`
-	Conflicts  int `json:"conflicts"`
+	idGen     func() (string, error)
 }
 
 var (
@@ -112,6 +105,7 @@ func NewPipelineBuilder() *PipelineBuilder {
 		store:     nil,
 		reader:    nil,
 		observers: nil,
+		idGen:     nil,
 	}
 }
 
@@ -147,6 +141,13 @@ func (b *PipelineBuilder) WithObserver(observer BatchObserver) *PipelineBuilder 
 	return b
 }
 
+// WithIDGenerator overrides the batch ID generator used when staging batches.
+func (b *PipelineBuilder) WithIDGenerator(idGen func() (string, error)) *PipelineBuilder {
+	b.idGen = idGen
+
+	return b
+}
+
 // Build validates builder dependencies and returns a ready Pipeline.
 func (b *PipelineBuilder) Build() (*Pipeline, error) {
 	if len(b.decoders) == 0 {
@@ -161,11 +162,17 @@ func (b *PipelineBuilder) Build() (*Pipeline, error) {
 		return nil, fmt.Errorf("existing data reader is required: %w", ErrInvalidPipelineConfig)
 	}
 
+	idGen := b.idGen
+	if idGen == nil {
+		idGen = domain.NewID
+	}
+
 	return &Pipeline{
 		decoders:  maps.Clone(b.decoders),
 		store:     b.store,
 		reader:    b.reader,
 		observers: slices.Clone(b.observers),
+		idGen:     idGen,
 	}, nil
 }
 
@@ -206,7 +213,7 @@ func (p *Pipeline) StageAndVerify(
 		return nil, err
 	}
 
-	artifact, batchRec, err := buildStagedRecords(payload, raw, filename)
+	artifact, batchRec, err := p.buildStagedRecords(payload, raw, filename)
 	if err != nil {
 		return nil, err
 	}
@@ -215,25 +222,20 @@ func (p *Pipeline) StageAndVerify(
 		return nil, fmt.Errorf("stage batch: %w", err)
 	}
 
-	batch, err := p.newObservedBatch(batchRec)
-	if err != nil {
-		return nil, err
-	}
-
 	report, err := verify.Evaluate(ctx, payload, p.reader)
 	if err != nil {
 		return nil, fmt.Errorf("verify staged batch: %w", err)
 	}
 
-	return p.finalizeStagedBatch(ctx, batch, payload, report)
+	return p.finalizeStagedBatch(ctx, batchRec, payload, report)
 }
 
-func buildStagedRecords(
+func (p *Pipeline) buildStagedRecords(
 	payload *schema.ImportPayload,
 	raw []byte,
 	filename string,
 ) (domain.RawArtifact, domain.ImportBatch, error) {
-	batchID, err := domain.NewID()
+	batchID, err := p.idGen()
 	if err != nil {
 		return domain.RawArtifact{}, domain.ImportBatch{}, fmt.Errorf("generate batch id: %w", err)
 	}
@@ -269,39 +271,27 @@ func buildStagedRecords(
 
 func (p *Pipeline) finalizeStagedBatch(
 	ctx context.Context,
-	batch *Batch,
+	batchRec domain.ImportBatch,
 	payload *schema.ImportPayload,
 	report *verify.Report,
 ) (*StageResult, error) {
-	summaryJSON, err := marshalReportSummary(report)
-	if err != nil {
-		return nil, err
-	}
+	summaryJSON := formatReportSummary(report)
 
 	targetState := domain.BatchStateVerified
 	if report.HasErrors() {
 		targetState = domain.BatchStateRejected
 	}
 
-	if err = p.store.UpdateBatchState(ctx, batch.ID(), targetState, summaryJSON); err != nil {
+	if err := p.store.UpdateBatchState(ctx, batchRec.ID, targetState, summaryJSON); err != nil {
 		return nil, fmt.Errorf("persist verified batch state: %w", err)
 	}
 
-	if report.HasErrors() {
-		if err = batch.Reject(); err != nil {
-			return nil, err
-		}
-	} else {
-		if err = batch.Verify(); err != nil {
-			return nil, err
-		}
-	}
-
-	updated := batch.Record()
-	updated.SummaryJSON = summaryJSON
+	batchRec.State = targetState
+	batchRec.SummaryJSON = summaryJSON
+	p.notifyTransition(batchRec.ID, domain.BatchStateStaged, targetState)
 
 	return &StageResult{
-		Batch:   updated,
+		Batch:   batchRec,
 		Payload: payload,
 		Report:  report,
 	}, nil
@@ -316,10 +306,12 @@ func (p *Pipeline) Commit(ctx context.Context, batchID string) (*CommitResult, e
 		return nil, fmt.Errorf("load batch for commit: %w", err)
 	}
 
-	if err = validateTransition(
-		batchRec.State,
-		func(b *Batch) error { return b.Commit() },
-	); err != nil {
+	batch, err := NewBatch(batchRec)
+	if err != nil {
+		return nil, err
+	}
+
+	if err = batch.Commit(); err != nil {
 		return nil, err
 	}
 
@@ -342,14 +334,7 @@ func (p *Pipeline) Commit(ctx context.Context, batchID string) (*CommitResult, e
 		return nil, err
 	}
 
-	batch, err := p.newObservedBatch(batchRec)
-	if err != nil {
-		return nil, err
-	}
-
-	if err = batch.Commit(); err != nil {
-		return nil, err
-	}
+	p.notifyTransition(batchRec.ID, batchRec.State, batch.StateName())
 
 	return &CommitResult{
 		Batch:          batch.Record(),
@@ -365,10 +350,12 @@ func (p *Pipeline) Reject(ctx context.Context, batchID string) (domain.ImportBat
 		return domain.ImportBatch{}, fmt.Errorf("load batch for reject: %w", err)
 	}
 
-	if err = validateTransition(
-		batchRec.State,
-		func(b *Batch) error { return b.Reject() },
-	); err != nil {
+	batch, err := NewBatch(batchRec)
+	if err != nil {
+		return domain.ImportBatch{}, err
+	}
+
+	if err = batch.Reject(); err != nil {
 		return domain.ImportBatch{}, err
 	}
 
@@ -381,14 +368,7 @@ func (p *Pipeline) Reject(ctx context.Context, batchID string) (domain.ImportBat
 		return domain.ImportBatch{}, fmt.Errorf("persist rejected batch state: %w", err)
 	}
 
-	batch, err := p.newObservedBatch(batchRec)
-	if err != nil {
-		return domain.ImportBatch{}, err
-	}
-
-	if err = batch.Reject(); err != nil {
-		return domain.ImportBatch{}, err
-	}
+	p.notifyTransition(batchRec.ID, batchRec.State, batch.StateName())
 
 	return batch.Record(), nil
 }
@@ -408,10 +388,12 @@ func (p *Pipeline) Rollback(
 		)
 	}
 
-	if err = validateTransition(
-		batchRec.State,
-		func(b *Batch) error { return b.Rollback() },
-	); err != nil {
+	batch, err := NewBatch(batchRec)
+	if err != nil {
+		return domain.ImportBatch{}, domain.AuditEvent{}, err
+	}
+
+	if err = batch.Rollback(); err != nil {
 		return domain.ImportBatch{}, domain.AuditEvent{}, err
 	}
 
@@ -423,14 +405,7 @@ func (p *Pipeline) Rollback(
 		)
 	}
 
-	batch, err := p.newObservedBatch(batchRec)
-	if err != nil {
-		return domain.ImportBatch{}, domain.AuditEvent{}, err
-	}
-
-	if err = batch.Rollback(); err != nil {
-		return domain.ImportBatch{}, domain.AuditEvent{}, err
-	}
+	p.notifyTransition(batchRec.ID, batchRec.State, batch.StateName())
 
 	return batch.Record(), auditEvent, nil
 }
@@ -458,91 +433,59 @@ func (p *Pipeline) commitPayload(
 	batchID string,
 	payload *schema.ImportPayload,
 ) (int, []domain.AuditEvent, error) {
+	var (
+		applied int
+		events  []domain.AuditEvent
+		err     error
+	)
+
 	switch payload.PayloadType {
 	case domain.PayloadTypeStatement:
 		acct, stmt, txs := convertStatement(payload.Statement)
 
-		applied, events, err := p.store.CommitStatement(ctx, batchID, acct, stmt, txs)
+		applied, events, err = p.store.CommitStatement(ctx, batchID, acct, stmt, txs)
 		if err != nil {
 			return 0, nil, fmt.Errorf("commit statement batch: %w", err)
 		}
-
-		return applied, events, nil
 	case domain.PayloadTypePayStubs:
 		stubs := convertPayStubs(payload.PayStubs)
 
-		applied, err := p.store.CommitPayStubs(ctx, batchID, stubs)
+		applied, err = p.store.CommitPayStubs(ctx, batchID, stubs)
 		if err != nil {
 			return 0, nil, fmt.Errorf("commit pay stubs batch: %w", err)
 		}
-
-		return applied, nil, nil
 	case domain.PayloadTypeAccountSnapshot:
 		accounts := convertAccountSnapshot(payload.AccountSnapshot)
 
-		applied, err := p.store.CommitAccountSnapshot(ctx, batchID, accounts)
+		applied, err = p.store.CommitAccountSnapshot(ctx, batchID, accounts)
 		if err != nil {
 			return 0, nil, fmt.Errorf("commit account snapshot batch: %w", err)
 		}
-
-		return applied, nil, nil
-	default:
-		return 0, nil, fmt.Errorf(
-			"payload_type %q: %w",
-			payload.PayloadType,
-			domain.ErrInvalidPayloadType,
-		)
 	}
+
+	return applied, events, nil
 }
 
-func (p *Pipeline) newObservedBatch(record domain.ImportBatch) (*Batch, error) {
-	batch, err := NewBatch(record)
-	if err != nil {
-		return nil, err
+func (p *Pipeline) notifyTransition(batchID string, from, to domain.BatchStateName) {
+	event := BatchEvent{
+		BatchID:   batchID,
+		FromState: from,
+		ToState:   to,
+		Timestamp: time.Now().UTC().Format(time.RFC3339Nano),
 	}
 
 	for _, observer := range p.observers {
-		batch.Subscribe(observer)
+		observer.OnBatchTransition(event)
 	}
-
-	return batch, nil
 }
 
-func validateTransition(
-	state domain.BatchStateName,
-	action func(batch *Batch) error,
-) error {
-	probe, err := NewBatch(domain.ImportBatch{
-		ID:             "",
-		State:          state,
-		SourceFormat:   "",
-		SchemaVersion:  0,
-		ArtifactSHA256: "",
-		SummaryJSON:    "",
-		CreatedAt:      "",
-		CommittedAt:    "",
-		RolledBackAt:   "",
-	})
-	if err != nil {
-		return err
-	}
-
-	return action(probe)
-}
-
-func marshalReportSummary(report *verify.Report) (string, error) {
-	summary := batchSummary{
-		Errors:     len(report.Errors),
-		Warnings:   len(report.Warnings),
-		ToAdd:      len(report.ToAdd),
-		Duplicates: len(report.Duplicates),
-		Conflicts:  len(report.Conflicts),
-	}
-
-	raw, err := json.Marshal(summary)
-	if err != nil {
-		return "", fmt.Errorf("marshal batch summary: %w", err)
-	}
-
-	return string(raw), nil
+func formatReportSummary(report *verify.Report) string {
+	return fmt.Sprintf(
+		`{"errors":%d,"warnings":%d,"to_add":%d,"duplicates":%d,"conflicts":%d}`,
+		len(report.Errors),
+		len(report.Warnings),
+		len(report.ToAdd),
+		len(report.Duplicates),
+		len(report.Conflicts),
+	)
 }

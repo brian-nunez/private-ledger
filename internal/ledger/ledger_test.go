@@ -210,12 +210,15 @@ func TestServiceBuilderAndObservers(t *testing.T) {
 	svc, err := ledger.NewServiceBuilder().
 		WithReader(repo).
 		WithWriter(repo).
+		WithObserver(nil).
 		WithObserver(obs1).
 		Build()
 	if err != nil {
 		t.Fatalf("Build failed: %v", err)
 	}
 
+	svc.Subscribe(nil)
+	svc.Unsubscribe(nil)
 	svc.Subscribe(obs2)
 	svc.Subscribe(obs2)
 
@@ -296,4 +299,105 @@ func TestServiceBuilderAndObservers(t *testing.T) {
 		svc.SaveCategorizationRule(ctx, domain.CategorizationRule{}),
 	)
 	assertNoErr("SaveMerchantGroup", svc.SaveMerchantGroup(ctx, domain.MerchantGroup{}))
+}
+
+func TestServiceErrorPathsAndEmptyEvents(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	boom := errors.New("storage failure")
+
+	errRepo := &stubRepo{err: boom}
+
+	svc, err := ledger.NewServiceBuilder().
+		WithReader(errRepo).
+		WithWriter(errRepo).
+		Build()
+	if err != nil {
+		t.Fatalf("Build failed: %v", err)
+	}
+
+	if _, err = svc.ResetTransactionOverride(
+		ctx,
+		"tx-1",
+		"bad_field",
+		"reset",
+	); !errors.Is(err, ledger.ErrInvalidField) {
+		t.Fatalf("expected ErrInvalidField, got %v", err)
+	}
+
+	assertErr := func(name string, callErr error) {
+		t.Helper()
+
+		if !errors.Is(callErr, boom) {
+			t.Errorf("%s error = %v, want %v", name, callErr, boom)
+		}
+	}
+
+	_, err = svc.EditTransactionField(ctx, "tx-1", ledger.FieldBucketName, "Food", "fix")
+	assertErr("EditTransactionField", err)
+	_, err = svc.ResetTransactionOverride(ctx, "tx-1", ledger.FieldBucketName, "reset")
+	assertErr("ResetTransactionOverride", err)
+	_, err = svc.ApplyRules(ctx)
+	assertErr("ApplyRules", err)
+	_, err = svc.RollbackBatch(ctx, "b-1", false)
+	assertErr("RollbackBatch", err)
+	assertErr(
+		"SaveCategorizationRule",
+		svc.SaveCategorizationRule(ctx, domain.CategorizationRule{}),
+	)
+	assertErr("SaveMerchantGroup", svc.SaveMerchantGroup(ctx, domain.MerchantGroup{}))
+	_, err = svc.ListAccounts(ctx)
+	assertErr("ListAccounts", err)
+	_, err = svc.ListTransactions(ctx, ledger.TransactionFilter{})
+	assertErr("ListTransactions", err)
+	_, err = svc.GetTransaction(ctx, "tx-1")
+	assertErr("GetTransaction", err)
+	_, err = svc.ListPayStubs(ctx)
+	assertErr("ListPayStubs", err)
+	_, err = svc.ListBatches(ctx)
+	assertErr("ListBatches", err)
+	_, err = svc.GetBatch(ctx, "b-1")
+	assertErr("GetBatch", err)
+	_, err = svc.ListAuditEvents(ctx, "", "")
+	assertErr("ListAuditEvents", err)
+
+	emptyRepo := &stubRepo{}
+	obs := &spyObserver{}
+
+	emptySvc, err := ledger.NewServiceBuilder().
+		WithReader(emptyRepo).
+		WithWriter(emptyRepo).
+		WithObserver(obs).
+		Build()
+	if err != nil {
+		t.Fatalf("Build failed: %v", err)
+	}
+
+	if _, err = emptySvc.EditTransactionField(
+		ctx,
+		"tx-1",
+		ledger.FieldBucketName,
+		"Food",
+		"fix",
+	); err != nil {
+		t.Fatalf("EditTransactionField: %v", err)
+	}
+
+	if _, err = emptySvc.ResetTransactionOverride(
+		ctx,
+		"tx-1",
+		ledger.FieldBucketName,
+		"reset",
+	); err != nil {
+		t.Fatalf("ResetTransactionOverride: %v", err)
+	}
+
+	if _, err = emptySvc.RollbackBatch(ctx, "b-1", true); err != nil {
+		t.Fatalf("RollbackBatch: %v", err)
+	}
+
+	if obs.count() != 0 {
+		t.Fatalf("expected 0 notifications for empty event IDs, got %d", obs.count())
+	}
 }

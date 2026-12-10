@@ -1,6 +1,7 @@
 package sqlitevault
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -156,7 +157,7 @@ func loadMigrations(migrationsFS fs.FS, dir string) ([]migration, error) {
 	}
 
 	slices.SortFunc(migs, func(a, b migration) int {
-		return a.version - b.version
+		return cmp.Compare(a.version, b.version)
 	})
 
 	return migs, nil
@@ -217,9 +218,7 @@ func loadAppliedChecksums(ctx context.Context, db *sql.DB) (map[int]string, erro
 func planMigrations(migs []migration, applied map[int]string) (int, []migration, error) {
 	currentVersion := 0
 	for ver := range applied {
-		if ver > currentVersion {
-			currentVersion = ver
-		}
+		currentVersion = max(currentVersion, ver)
 	}
 
 	maxKnownVersion := 0
@@ -254,7 +253,7 @@ func planMigrations(migs []migration, applied map[int]string) (int, []migration,
 			continue
 		}
 
-		if mig.version < currentVersion {
+		if cmp.Compare(mig.version, currentVersion) == -1 {
 			return 0, nil, fmt.Errorf(
 				"unapplied migration %d precedes current version %d: %w",
 				mig.version,

@@ -118,12 +118,10 @@ func (b *Builder) Build(ctx context.Context) (*Controller, error) {
 }
 
 func (b *Builder) openVault(ctx context.Context) (*sqlitevault.Vault, error) {
-	vaultBuilder := sqlitevault.NewVaultBuilder().WithPath(b.vaultPath)
-	if b.backupDir != "" {
-		vaultBuilder = vaultBuilder.WithBackupDir(b.backupDir)
-	}
-
-	vault, err := vaultBuilder.Build()
+	vault, err := sqlitevault.NewVaultBuilder().
+		WithPath(b.vaultPath).
+		WithBackupDir(b.backupDir).
+		Build()
 	if err != nil {
 		return nil, fmt.Errorf("build vault: %w", err)
 	}
@@ -338,12 +336,10 @@ func (c *Controller) ListAuditEvents(
 
 func (c *Controller) notifyAuditEvents(events ...domain.AuditEvent) {
 	for _, event := range events {
-		if event.ID == "" {
-			continue
-		}
-
-		for _, observer := range c.auditObservers {
-			observer.OnAuditEvent(event)
+		if event.ID != "" {
+			for _, observer := range c.auditObservers {
+				observer.OnAuditEvent(event)
+			}
 		}
 	}
 }

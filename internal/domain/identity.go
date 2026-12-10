@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 )
@@ -23,8 +24,12 @@ func SHA256Hex(data []byte) string {
 
 // NewID generates a cryptographically random 128-bit lowercase hexadecimal ID.
 func NewID() (string, error) {
+	return newIDFromReader(rand.Reader)
+}
+
+func newIDFromReader(r io.Reader) (string, error) {
 	buf := make([]byte, idByteLen)
-	if _, err := rand.Read(buf); err != nil {
+	if _, err := io.ReadFull(r, buf); err != nil {
 		return "", fmt.Errorf("generate random id: %w", err)
 	}
 

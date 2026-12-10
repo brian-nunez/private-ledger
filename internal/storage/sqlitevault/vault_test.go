@@ -44,6 +44,27 @@ func queryInt(t *testing.T, db *sql.DB, query string) int {
 	return val
 }
 
+func assertOpenIdempotentAndNoInitialBackups(
+	t *testing.T,
+	vault *sqlitevault.Vault,
+	dbPath string,
+) {
+	t.Helper()
+
+	if openErr := vault.Open(t.Context()); openErr != nil {
+		t.Fatalf("second Open failed: %v", openErr)
+	}
+
+	if vault.DB().Driver() == nil {
+		t.Fatal("Driver() returned nil")
+	}
+
+	initialBackups, globErr := filepath.Glob(filepath.Join(filepath.Dir(dbPath), "*.bak.*"))
+	if globErr != nil || len(initialBackups) != 0 {
+		t.Fatalf("unexpected backups on fresh vault: %v (err=%v)", initialBackups, globErr)
+	}
+}
+
 func TestVaultBuilderValidation(t *testing.T) {
 	t.Parallel()
 
@@ -89,6 +110,8 @@ func TestVaultOpenMigrateAndReopen(t *testing.T) {
 	if openErr := vault.Open(ctx); openErr != nil {
 		t.Fatalf("Open failed: %v", openErr)
 	}
+
+	assertOpenIdempotentAndNoInitialBackups(t, vault, dbPath)
 
 	ver, verErr := vault.CurrentVersion(ctx)
 	if verErr != nil || ver != 1 {
@@ -160,8 +183,8 @@ func TestVaultTransactionRollbackAndCommit(t *testing.T) {
 
 		return sentinelErr
 	})
-	if !errors.Is(txErr, sentinelErr) {
-		t.Fatalf("WithTx err = %v, want sentinelErr", txErr)
+	if !errors.Is(txErr, sentinelErr) || strings.Contains(txErr.Error(), "rollback failed") {
+		t.Fatalf("WithTx err = %v, want bare sentinelErr", txErr)
 	}
 
 	if got := queryInt(
@@ -395,6 +418,8 @@ func TestVaultPragmasPersistAcrossReconnections(t *testing.T) {
 	if openErr := vault.Open(ctx); openErr != nil {
 		t.Fatalf("Open failed: %v", openErr)
 	}
+
+	assertOpenIdempotentAndNoInitialBackups(t, vault, dbPath)
 
 	t.Cleanup(func() {
 		if closeErr := vault.Close(); closeErr != nil {
