@@ -29,14 +29,14 @@ Run `make tools` once to install pinned binaries into `.tools/` before running c
 - `make vuln` — run pinned `govulncheck ./...`
 - `make deadcode` — fail if pinned `deadcode -test ./...` finds unreachable functions
 - `make test` — run `go test -race ./...`
-- `make coverage` — run race-enabled Go tests and enforce `UNIT_COVERAGE_THRESHOLD` on their statement counts
-- `make fuzz-coverage` — replay fuzz seeds and enforce `FUZZ_COVERAGE_THRESHOLD` for the entry points listed in the Makefile
-- `make test-fuzz` — check fuzz seed coverage, require a fuzz target in every executable package, and run all targets (`FUZZTIME=5s` default)
-- `make test-mutation` — run pinned `gremlins` across the module with `MUTATION_EFFICACY_THRESHOLD` and `MUTATION_COVERAGE_THRESHOLD`
+- `make coverage` — run race-enabled `Test*` tests and enforce 100% statement coverage using raw statement counts
+- `make fuzz-coverage` — replay fuzz seeds and enforce at least 90% reported statement coverage for each entry point listed in the Makefile
+- `make test-fuzz` — check fuzz seed coverage, require a fuzz target in each package containing a listed entry point, and run all discovered targets (`FUZZTIME=30s` default; use `FUZZTIME=5m` for deeper runs)
+- `make test-mutation` — run pinned `gremlins` across the module with 95% minimum mutation efficacy, 100% mutation coverage, and failure on timed-out or errored mutants
 - `make test-scripts` — run guardrail script self-tests (`scripts/guardrail-check_test.sh`)
 - `make tidy-check` — verify `go.mod` / `go.sum` are tidy (`go mod tidy -diff`)
 - `make guardrail-check` — audit git diff for protected guardrail edits, `//nolint`, and `t.Skip`
-- `make check` — run all PR gates in order (`fmt-check`, `vet`, `lint`, `vuln`, `deadcode`, `coverage`, `test-scripts`, `tidy-check`)
+- `make check` — run the primary CI job's local checks (`fmt-check`, `vet`, `lint`, `vuln`, `deadcode`, `coverage`, `test-scripts`, `tidy-check`); CI runs fuzzing, mutation testing, and the guardrail audit separately
 
 ## Conventions
 

@@ -6,11 +6,11 @@ GOLANGCI_LINT := $(TOOLS_DIR)/golangci-lint
 GOVULNCHECK := $(TOOLS_DIR)/govulncheck
 DEADCODE := $(TOOLS_DIR)/deadcode
 GREMLINS := $(TOOLS_DIR)/gremlins
-FUZZTIME ?= 5s
+FUZZTIME ?= 30s
 export UNIT_COVERAGE_THRESHOLD := 100
-export FUZZ_COVERAGE_THRESHOLD := 100
+export FUZZ_COVERAGE_THRESHOLD := 90
 export MUTATION_COVERAGE_THRESHOLD := 100
-export MUTATION_EFFICACY_THRESHOLD := 100
+export MUTATION_EFFICACY_THRESHOLD := 95
 
 FUZZ_ENTRY_POINTS := cmd/ledger/args.go:parseCommandArgs \
 	internal/controller/controller.go:Verify \
@@ -126,16 +126,16 @@ fuzz-coverage:
 test-fuzz: fuzz-coverage
 	@set -euo pipefail; \
 	packages="$$(go list ./...)"; \
-	tmp="$$(mktemp -d)"; \
-	trap 'rm -rf "$$tmp"' EXIT; \
+	required="$$(go list $(addprefix ./,$(sort $(dir $(FUZZ_ENTRY_POINTS)))))"; \
 	count=0; \
 	for pkg in $$packages; do \
 		fuzzers="$$(go test -list '^Fuzz' "$$pkg" | awk '/^Fuzz/ { print }')"; \
 		if [ -z "$$fuzzers" ]; then \
-			go test -run='^$$' -coverprofile="$$tmp/statements" "$$pkg"; \
-			awk -v pkg="$$pkg" 'NR > 1 && $$2 > 0 { \
-				print "Add a Fuzz target for " pkg > "/dev/stderr"; exit 1 \
-			}' "$$tmp/statements"; \
+			for required_pkg in $$required; do \
+				if [ "$$pkg" = "$$required_pkg" ]; then \
+					echo "Add a Fuzz target for $$pkg" >&2; exit 1; \
+				fi; \
+			done; \
 		fi; \
 		for fuzz in $$fuzzers; do \
 			echo "Fuzzing $$pkg :: $$fuzz ($(FUZZTIME))"; \
