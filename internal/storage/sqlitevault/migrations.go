@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -24,13 +25,15 @@ type migration struct {
 }
 
 const (
-	backupTimeLayout = "20060102T150405Z"
+	backupTimeLayout = "20060102T150405.000000000Z"
 	createMigTable   = `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version    INTEGER PRIMARY KEY,
 		checksum   TEXT NOT NULL,
 		applied_at TEXT NOT NULL
 	)`
 )
+
+var backupSeq atomic.Uint64
 
 func (v *Vault) applyMigrations(ctx context.Context, db *sql.DB) error {
 	if _, err := db.ExecContext(ctx, createMigTable); err != nil {
@@ -92,7 +95,8 @@ func (v *Vault) createPreMigrationBackup(
 	ext := filepath.Ext(v.path)
 	base := strings.TrimSuffix(filepath.Base(v.path), ext)
 	stamp := time.Now().UTC().Format(backupTimeLayout)
-	backupName := fmt.Sprintf("%s.bak.v%d.%s.db", base, fromVersion, stamp)
+	seq := backupSeq.Add(1)
+	backupName := fmt.Sprintf("%s.bak.v%d.%s-%d.db", base, fromVersion, stamp, seq)
 	backupPath := filepath.Join(backupDir, backupName)
 
 	if _, err := db.ExecContext(ctx, "VACUUM INTO ?", backupPath); err != nil {
@@ -216,6 +220,20 @@ func planMigrations(migs []migration, applied map[int]string) (int, []migration,
 		if ver > currentVersion {
 			currentVersion = ver
 		}
+	}
+
+	maxKnownVersion := 0
+	if len(migs) > 0 {
+		maxKnownVersion = migs[len(migs)-1].version
+	}
+
+	if currentVersion > maxKnownVersion {
+		return 0, nil, fmt.Errorf(
+			"database schema version %d exceeds supported version %d: %w",
+			currentVersion,
+			maxKnownVersion,
+			ErrSchemaVersionAhead,
+		)
 	}
 
 	var pending []migration

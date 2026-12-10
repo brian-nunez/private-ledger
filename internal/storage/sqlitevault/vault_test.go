@@ -375,3 +375,179 @@ func verifyBackupAtV1(t *testing.T, backupDir string, migsV1 fstest.MapFS) {
 		t.Fatalf("backup row body = %q, want %q", body, "hello")
 	}
 }
+
+func TestVaultPragmasPersistAcrossReconnections(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	dbPath := filepath.Join(t.TempDir(), "pragmas.db")
+
+	const expectedTimeout = 3456
+
+	vault, err := sqlitevault.NewVaultBuilder().
+		WithPath(dbPath).
+		WithBusyTimeoutMs(expectedTimeout).
+		Build()
+	if err != nil {
+		t.Fatalf("Build failed: %v", err)
+	}
+
+	if openErr := vault.Open(ctx); openErr != nil {
+		t.Fatalf("Open failed: %v", openErr)
+	}
+
+	t.Cleanup(func() {
+		if closeErr := vault.Close(); closeErr != nil {
+			t.Errorf("Close failed: %v", closeErr)
+		}
+	})
+
+	// Force database/sql to discard and open fresh connections.
+	vault.DB().SetMaxIdleConns(0)
+	vault.DB().SetMaxOpenConns(2)
+
+	canceledCtx, cancel := context.WithCancel(ctx)
+	cancel()
+
+	if scanErr := vault.DB().
+		QueryRowContext(canceledCtx, "SELECT 1").
+		Scan(new(int)); scanErr == nil {
+		t.Fatal("expected canceled query error")
+	}
+
+	conn1, err := vault.DB().Conn(ctx)
+	if err != nil {
+		t.Fatalf("Conn 1 failed: %v", err)
+	}
+
+	defer func() { _ = conn1.Close() }()
+
+	conn2, err := vault.DB().Conn(ctx)
+	if err != nil {
+		t.Fatalf("Conn 2 failed: %v", err)
+	}
+
+	defer func() { _ = conn2.Close() }()
+
+	for idx, conn := range []*sql.Conn{conn1, conn2} {
+		assertConnPragmas(t, conn, idx, expectedTimeout)
+	}
+}
+
+func assertConnPragmas(t *testing.T, conn *sql.Conn, idx, expectedTimeout int) {
+	t.Helper()
+
+	ctx := t.Context()
+
+	var fk, timeout int
+	if err := conn.QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&fk); err != nil {
+		t.Fatalf("conn %d PRAGMA foreign_keys: %v", idx, err)
+	}
+
+	if err := conn.QueryRowContext(ctx, "PRAGMA busy_timeout").Scan(&timeout); err != nil {
+		t.Fatalf("conn %d PRAGMA busy_timeout: %v", idx, err)
+	}
+
+	if fk != 1 {
+		t.Fatalf("conn %d foreign_keys = %d, want 1", idx, fk)
+	}
+
+	if timeout != expectedTimeout {
+		t.Fatalf("conn %d busy_timeout = %d, want %d", idx, timeout, expectedTimeout)
+	}
+}
+
+func TestVaultSchemaVersionAheadFails(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	dbPath := filepath.Join(t.TempDir(), "ahead.db")
+
+	migsV1 := fstest.MapFS{
+		"migs/0001_init.sql": &fstest.MapFile{
+			Data: []byte("CREATE TABLE notes (id TEXT PRIMARY KEY);"),
+		},
+	}
+	migsV2 := fstest.MapFS{
+		"migs/0001_init.sql": migsV1["migs/0001_init.sql"],
+		"migs/0002_tags.sql": &fstest.MapFile{
+			Data: []byte("CREATE TABLE tags (id TEXT PRIMARY KEY);"),
+		},
+	}
+
+	v2, err := sqlitevault.NewVaultBuilder().
+		WithPath(dbPath).
+		WithMigrations(migsV2, "migs").
+		Build()
+	if err != nil {
+		t.Fatalf("Build v2: %v", err)
+	}
+
+	if openErr := v2.Open(ctx); openErr != nil {
+		t.Fatalf("Open v2: %v", openErr)
+	}
+
+	if closeErr := v2.Close(); closeErr != nil {
+		t.Fatalf("Close v2: %v", closeErr)
+	}
+
+	v1, err := sqlitevault.NewVaultBuilder().
+		WithPath(dbPath).
+		WithMigrations(migsV1, "migs").
+		Build()
+	if err != nil {
+		t.Fatalf("Build v1: %v", err)
+	}
+
+	if openErr := v1.Open(ctx); !errors.Is(openErr, sqlitevault.ErrSchemaVersionAhead) {
+		t.Fatalf("Open older binary err = %v, want ErrSchemaVersionAhead", openErr)
+	}
+}
+
+func TestVaultRapidPreMigrationBackupsDoNotCollide(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "rapid.db")
+	backupDir := filepath.Join(dir, "backups")
+
+	migsV1 := fstest.MapFS{
+		"migs/0001_init.sql": &fstest.MapFile{
+			Data: []byte("CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL);"),
+		},
+	}
+
+	seedV1Vault(t, dbPath, backupDir, migsV1)
+
+	badV2 := fstest.MapFS{
+		"migs/0001_init.sql": migsV1["migs/0001_init.sql"],
+		"migs/0002_bad.sql": &fstest.MapFile{
+			Data: []byte("THIS IS INVALID SQL;"),
+		},
+	}
+
+	for attempt := range 2 {
+		v, buildErr := sqlitevault.NewVaultBuilder().
+			WithPath(dbPath).
+			WithBackupDir(backupDir).
+			WithMigrations(badV2, "migs").
+			Build()
+		if buildErr != nil {
+			t.Fatalf("attempt %d Build: %v", attempt, buildErr)
+		}
+
+		if openErr := v.Open(ctx); openErr == nil {
+			t.Fatalf("attempt %d expected migration SQL error, got nil", attempt)
+		}
+	}
+
+	matches, err := filepath.Glob(filepath.Join(backupDir, "rapid.bak.v1.*.db"))
+	if err != nil {
+		t.Fatalf("glob backups: %v", err)
+	}
+
+	if len(matches) != 2 {
+		t.Fatalf("expected 2 distinct backup files, got %d (%v)", len(matches), matches)
+	}
+}

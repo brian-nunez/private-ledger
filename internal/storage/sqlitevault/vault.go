@@ -6,6 +6,7 @@ package sqlitevault
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"embed"
 	"errors"
 	"fmt"
@@ -37,6 +38,11 @@ type Vault struct {
 	db            *sql.DB
 }
 
+type pragmaConnector struct {
+	base          driver.Connector
+	busyTimeoutMs int
+}
+
 const (
 	defaultBusyTimeoutMs = 5000
 	defaultMigrationsDir = "migrations"
@@ -54,6 +60,8 @@ var (
 	ErrMigrationChecksumMismatch = errors.New("migration checksum mismatch")
 	// ErrInvalidMigration indicates a malformed migration filename or version.
 	ErrInvalidMigration = errors.New("invalid migration")
+	// ErrSchemaVersionAhead indicates the database was migrated by a newer binary.
+	ErrSchemaVersionAhead = errors.New("database schema version is ahead of binary")
 
 	//go:embed migrations/*.sql
 	embeddedMigrations embed.FS
@@ -138,15 +146,20 @@ func (v *Vault) Open(ctx context.Context) error {
 		}
 	}
 
-	connector, err := sqlite.NewConnector(v.path)
+	baseConnector, err := sqlite.NewConnector(v.path)
 	if err != nil {
 		return fmt.Errorf("create sqlite connector: %w", err)
+	}
+
+	connector := &pragmaConnector{
+		base:          baseConnector,
+		busyTimeoutMs: v.busyTimeoutMs,
 	}
 
 	db := sql.OpenDB(connector)
 	db.SetMaxOpenConns(1)
 
-	if err = v.configurePragmas(ctx, db); err != nil {
+	if err = v.configureDatabasePragmas(ctx, db); err != nil {
 		_ = db.Close()
 
 		return err
@@ -228,14 +241,42 @@ func (v *Vault) WithTx(
 	return nil
 }
 
-func (v *Vault) configurePragmas(ctx context.Context, db *sql.DB) error {
-	if _, err := db.ExecContext(ctx, "PRAGMA foreign_keys = ON"); err != nil {
-		return fmt.Errorf("enable foreign_keys pragma: %w", err)
+func (c *pragmaConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	conn, err := c.base.Connect(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("open sqlite connection: %w", err)
 	}
 
-	busyPragma := fmt.Sprintf("PRAGMA busy_timeout = %d", v.busyTimeoutMs)
-	if _, err := db.ExecContext(ctx, busyPragma); err != nil {
-		return fmt.Errorf("set busy_timeout pragma: %w", err)
+	execer, ok := conn.(driver.ExecerContext)
+	if !ok {
+		_ = conn.Close()
+
+		return nil, fmt.Errorf("sqlite connection lacks ExecerContext: %w", ErrInvalidConfig)
+	}
+
+	if _, err = execer.ExecContext(ctx, "PRAGMA foreign_keys = ON", nil); err != nil {
+		_ = conn.Close()
+
+		return nil, fmt.Errorf("enable foreign_keys pragma: %w", err)
+	}
+
+	busyPragma := fmt.Sprintf("PRAGMA busy_timeout = %d", c.busyTimeoutMs)
+	if _, err = execer.ExecContext(ctx, busyPragma, nil); err != nil {
+		_ = conn.Close()
+
+		return nil, fmt.Errorf("set busy_timeout pragma: %w", err)
+	}
+
+	return conn, nil
+}
+
+func (c *pragmaConnector) Driver() driver.Driver {
+	return c.base.Driver()
+}
+
+func (v *Vault) configureDatabasePragmas(ctx context.Context, db *sql.DB) error {
+	if err := db.PingContext(ctx); err != nil {
+		return fmt.Errorf("ping sqlite vault: %w", err)
 	}
 
 	if !isMemoryPath(v.path) {

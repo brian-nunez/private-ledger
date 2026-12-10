@@ -88,7 +88,7 @@ func (d *Decoder) Decode(raw []byte, originalFilename string) (*schema.ImportPay
 
 	sha := domain.SHA256Hex(raw)
 
-	normalized, schemaVer, err := d.prepareEnvelopeBytes(raw)
+	normalized, originalVer, schemaVer, err := d.prepareEnvelopeBytes(raw)
 	if err != nil {
 		return nil, err
 	}
@@ -98,23 +98,23 @@ func (d *Decoder) Decode(raw []byte, originalFilename string) (*schema.ImportPay
 		return nil, err
 	}
 
-	return d.buildImportPayload(&env, schemaVer, sha, originalFilename)
+	return d.buildImportPayload(&env, originalVer, schemaVer, sha, originalFilename)
 }
 
-func (d *Decoder) prepareEnvelopeBytes(raw []byte) ([]byte, int, error) {
+func (d *Decoder) prepareEnvelopeBytes(raw []byte) ([]byte, int, int, error) {
 	var rawMap map[string]any
 	if err := decodeRawMap(raw, &rawMap); err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
 
 	version, err := extractSchemaVersion(rawMap)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
 
 	targetVer := d.upcasters.CurrentVersion()
 	if version < 1 || version > targetVer {
-		return nil, 0, fmt.Errorf(
+		return nil, 0, 0, fmt.Errorf(
 			"schema_version %d unsupported (current %d): %w",
 			version,
 			targetVer,
@@ -123,24 +123,25 @@ func (d *Decoder) prepareEnvelopeBytes(raw []byte) ([]byte, int, error) {
 	}
 
 	if version == targetVer {
-		return raw, version, nil
+		return raw, version, version, nil
 	}
 
 	upcasted, err := d.upcasters.UpcastToCurrent(version, rawMap)
 	if err != nil {
-		return nil, 0, fmt.Errorf("upcast envelope: %w", err)
+		return nil, 0, 0, fmt.Errorf("upcast envelope: %w", err)
 	}
 
 	reencoded, err := json.Marshal(upcasted)
 	if err != nil {
-		return nil, 0, fmt.Errorf("marshal upcasted envelope: %w", err)
+		return nil, 0, 0, fmt.Errorf("marshal upcasted envelope: %w", err)
 	}
 
-	return reencoded, targetVer, nil
+	return reencoded, version, targetVer, nil
 }
 
 func (d *Decoder) buildImportPayload(
 	env *envelopeDTO,
+	originalVer int,
 	schemaVer int,
 	sha string,
 	originalFilename string,
@@ -166,6 +167,7 @@ func (d *Decoder) buildImportPayload(
 
 	out := &schema.ImportPayload{
 		SchemaVersion:    schemaVer,
+		OriginalVersion:  originalVer,
 		PayloadType:      payloadType,
 		Source:           env.Source,
 		SourceFormat:     FormatName,

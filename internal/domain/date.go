@@ -113,6 +113,24 @@ func (d Date) After(other Date) bool {
 	return other.Before(d)
 }
 
+// NextDay returns the calendar date immediately following d, or the zero Date
+// when d is zero.
+func (d Date) NextDay() Date {
+	if d.IsZero() {
+		return Date{year: 0, month: 0, day: 0}
+	}
+
+	if d.day < daysInMonth(d.year, d.month) {
+		return Date{year: d.year, month: d.month, day: d.day + 1}
+	}
+
+	if d.month < dateMaxMonth {
+		return Date{year: d.year, month: d.month + 1, day: dateMinDay}
+	}
+
+	return Date{year: d.year + 1, month: dateMinMonth, day: dateMinDay}
+}
+
 // Year returns the calendar year component.
 func (d Date) Year() int {
 	return d.year

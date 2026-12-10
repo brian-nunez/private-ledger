@@ -8,6 +8,7 @@ import "github.com/brian-nunez/private-ledger/internal/domain"
 // upcasted import envelope.
 type ImportPayload struct {
 	SchemaVersion    int
+	OriginalVersion  int
 	PayloadType      domain.PayloadType
 	Source           string
 	SourceFormat     string
