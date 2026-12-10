@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "payload_type": "statement",
+  "source": "amex-statement-converter",
+  "exported_at": "2026-12-01T15:00:00Z",
+  "metadata": {
+    "converter_version": "1.0.0"
+  },
+  "payload": {
+    "account": {
+      "institution": "Amex",
+      "name": "High Yield Checking",
+      "mask_last4": "7710",
+      "account_group": "cash",
+      "tax_bucket": "taxable"
+    },
+    "period": {
+      "start_date": "2026-11-01",
+      "end_date": "2026-11-30"
+    },
+    "opening_balance": "15784.60",
+    "closing_balance": "15594.33",
+    "apy_pct": "1.00",
+    "transactions": [
+      {
+        "posted_date": "2026-11-26",
+        "description": "WHOLE FOODS MKT #10421",
+        "amount": "-184.60",
+        "running_balance": "15600.00",
+        "external_id": "amex-20261126-001",
+        "suggested_flow_type": "Expense",
+        "suggested_group": "Whole Foods",
+        "suggested_bucket": "Food"
+      },
+      {
+        "posted_date": "2026-11-27",
+        "description": "DUNKIN #342191 Q35",
+        "amount": "-5.67",
+        "running_balance": "15594.33"
+      }
+    ]
+  }
+}

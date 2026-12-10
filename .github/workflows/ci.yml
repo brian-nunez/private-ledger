@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Format, lint, vet, security and test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Cache pinned tools
+        uses: actions/cache@v4
+        with:
+          path: .tools
+          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/tools.sh') }}
+
+      - name: Install pinned tools
+        run: make tools
+
+      - name: Run PR checks
+        shell: bash
+        run: make check | tee "$RUNNER_TEMP/ci-check.log"
+
+      - name: Publish statement coverage
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/ci-check.log" ]; then
+            grep -E '(coverage:|total:|statement coverage|Uncovered statement block:)' "$RUNNER_TEMP/ci-check.log" \
+              > "$RUNNER_TEMP/coverage-summary" || true
+            if [ -s "$RUNNER_TEMP/coverage-summary" ]; then
+              {
+                echo "## Statement coverage"
+                echo '```text'
+                cat "$RUNNER_TEMP/coverage-summary"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+
+      - name: Verify clean working tree
+        run: |
+          status="$(git status --porcelain)"
+          if [ -n "${status}" ]; then
+            echo "Working tree has uncommitted changes after make check:" >&2
+            echo "${status}" >&2
+            exit 1
+          fi
+
+  fuzz-and-mutation:
+    name: Fuzz and mutation tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Cache pinned tools
+        uses: actions/cache@v4
+        with:
+          path: .tools
+          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/tools.sh') }}
+
+      - name: Install pinned tools
+        run: make tools
+
+      - name: Run fuzz tests
+        run: make test-fuzz
+
+      - name: Run mutation tests
+        run: make test-mutation
+
+      - name: Verify clean working tree
+        run: |
+          status="$(git status --porcelain)"
+          if [ -n "${status}" ]; then
+            echo "Working tree has uncommitted changes after fuzz/mutation tests:" >&2
+            echo "${status}" >&2
+            exit 1
+          fi

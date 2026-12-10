@@ -1,0 +1,419 @@
+version: "2"
+
+run:
+  timeout: 3m
+  # Include non-default build tags (e.g. integration) so test harnesses are
+  # linted with the same rigor as production code.
+  # build-tags:
+  #   - integration
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+formatters:
+  enable:
+    - gofmt
+    - gofumpt
+    - goimports
+    - golines
+  settings:
+    gofmt:
+      simplify: true
+    goimports:
+      local-prefixes:
+        - github.com/brian-nunez/private-ledger
+    golines:
+      max-len: 100
+  exclusions:
+    generated: lax
+    paths:
+      - vendor
+      - node_modules
+
+linters:
+  # Explicit allowlist: every active linter is named below so upgrades and
+  # policy changes stay visible in code review.
+  default: none
+  enable:
+    # --- Core compiler-grade correctness ---
+    - errcheck # unchecked errors (including type assertions)
+    - govet # go vet with all analyzers except fieldalignment
+    - ineffassign # unused assignments
+    - staticcheck # full staticcheck + stylecheck suite
+    - unused # unused constants, variables, functions, and types
+
+    # --- Bug & resource-safety checks ---
+    - asasalint # passing []any as any in variadic func(...any)
+    - asciicheck # non-ASCII identifiers
+    - bidichk # dangerous unicode bidirectional sequences
+    - bodyclose # unclosed HTTP response bodies
+    - canonicalheader # non-canonical net/http.Header keys
+    - containedctx # context.Context stored inside structs
+    - contextcheck # non-inherited context.Context usage
+    - copyloopvar # redundant loop-variable copies (Go 1.22+)
+    - durationcheck # multiplying two time.Duration values
+    - err113 # dynamic errors; enforce sentinel errors and wrapping
+    - errchkjson # unsupported JSON types and redundant error checks
+    - errname # Err-prefixed sentinels and Error-suffixed types
+    - errorlint # errors.Is / errors.As / %w wrapping mistakes
+    - exhaustive # exhaustive enum switch statements and map literals
+    - exhaustruct_v5 # uninitialized struct fields (scoped with exclusions)
+    - exptostd # golang.org/x/exp functions replaced by stdlib
+    - fatcontext # nested context.WithValue/WithCancel inside loops
+    - forcetypeassert # unchecked type assertions
+    - gocheckcompilerdirectives # invalid //go: directives
+    - gochecknoinits # forbid init() functions
+    - gochecksumtype # exhaustive sum-type switches
+    - gocritic # bugs, performance, and idiomatic Go diagnostics
+    - goprintffuncname # printf-like functions must end with f
+    - gosec # security checks (injection, crypto, perms, TOCTOU, bounds)
+    - intrange # integer range loops (Go 1.22+)
+    - iotamixing # mixing iota with non-iota in one const block
+    - loggercheck # key-value pair validation for structured loggers
+    - makezero # non-zero initial slice length followed by append
+    - mirror # wrong bytes/strings mirror patterns
+    - modernize # modern Go stdlib and language simplifications
+    - musttag # enforce struct tags on (un)marshaled structs
+    - nilerr # returning nil after checking err != nil
+    - nilnesserr # checking err != nil but returning a different nil error
+    - nilnil # simultaneous return of nil error and invalid nil value
+    - noctx # HTTP/net/exec calls missing context.Context
+    - nosprintfhostport # fmt.Sprintf used instead of net.JoinHostPort
+    - perfsprint # fmt.Sprintf replaceable with faster stdlib calls
+    - prealloc # slice declarations that can be preallocated
+    - predeclared # shadowing Go predeclared identifiers
+    - promlinter # Prometheus metric naming conventions
+    - protogetter # direct protobuf field reads instead of getters
+    - reassign # reassigning package-level variables
+    - recvcheck # inconsistent value vs. pointer receiver types
+    - rowserrcheck # unchecked sql.Rows.Err()
+    - sloglint # structured log/slog consistency (no global, context-aware)
+    - spancheck # OpenTelemetry span lifecycle mistakes
+    - sqlclosecheck # unclosed sql.Rows / sql.Stmt / pgx.Query
+    - unconvert # unnecessary type conversions
+    - unparam # unused function parameters
+    - unqueryvet # forbid SELECT * in SQL queries
+    - usestdlibvars # replace literals with stdlib constants (http.MethodGet, etc.)
+    - wastedassign # wasted assignments
+
+    # --- Architecture, banned APIs & suppression hygiene ---
+    - depguard # package import allow/deny boundaries
+    - forbidigo # banned footgun identifiers with fix instructions
+    - nolintlint # require specific, explained, used nolint directives
+
+    # --- Complexity, API shape & maintainability ---
+    - cyclop # function and package cyclomatic complexity
+    - decorder # declaration ordering (types, consts, vars, funcs)
+    - dupl # duplicate code blocks
+    - dupword # duplicate words in comments and strings
+    - embeddedstructfieldcheck # embedded fields at top of struct with blank line
+    - funcorder # constructors and methods ordering
+    - funlen # long functions (lines and statements)
+    - gocognit # cognitive complexity
+    - goconst # repeated strings better expressed as constants
+    - godot # comments end in a period
+    - godox # flag TODO / FIXME / BUG comments
+    - gomoddirectives # restrict replace / retract / exclude in go.mod
+    - iface # interface pollution detection
+    - inamedparam # require named parameters in interface methods
+    - interfacebloat # cap interface method count
+    - misspell # spelling errors in comments and strings
+    - mnd # magic numbers
+    - nestif # deeply nested if statements
+    - nonamedreturns # forbid named return parameters
+    - revive # configurable idiomatic Go rules
+    - tagalign # aligned struct tags
+    - whitespace # unnecessary leading/trailing blank lines
+    - wsl_v5 # consistent blank-line spacing around blocks
+    # App profile: enable wrapcheck to ensure external errors are wrapped.
+    # Library profile: disable wrapcheck when returning sentinel errors directly.
+    - wrapcheck
+
+    # --- Test rigor ---
+    - paralleltest # enforce t.Parallel() in tests
+    - testableexamples # ensure Example* functions have Output comments
+    - testifylint # testify assertion correctness (no-op if unused)
+    - testpackage # black-box _test package enforcement
+    - thelper # enforce t.Helper() in test helpers
+    - tparallel # detect improper t.Parallel() usage
+    - usetesting # prefer t.TempDir, t.Setenv, t.Context over os/context equivalents
+
+  # Intentionally omitted (explicitly documented):
+  # - gochecknoglobals: conflicts with sentinel errors (var ErrNotFound = ...).
+  # - ireturn: conflicts with functional options returning unexported types.
+  # - varnamelen: excessive false positives on idiomatic Go (i, w, r, db, tx, id).
+  # - gocyclo / lll / nakedret / nlreturn: redundant with cyclop / golines / nonamedreturns / wsl_v5.
+  # - noinlineerr: conflicts with idiomatic `if err := f(); err != nil`.
+  # - arangolint / clickhouselint / ginkgolinter / zerologlint / gosmopolitan: unused frameworks.
+  # - goheader / gomodguard_v2 / importas / tagliatelle / godoclint: require repo-specific rules.
+
+  settings:
+    cyclop:
+      max-complexity: 15
+      package-average: 8.0
+
+    depguard:
+      # Deny by default: dangerous or boundary-crossing packages are banned
+      # across the entire repo. To allow one for a justified use case (e.g.
+      # os/exec in an ffmpeg wrapper, flag in internal/cli), add ONLY the exact
+      # file or folder exclusion ("!**/path/to/file.go") to that specific rule
+      # with a comment explaining why — never loosen a rule project-wide.
+      rules:
+        no-unsafe:
+          files:
+            - "$all"
+          deny:
+            - pkg: unsafe
+              desc: unsafe is forbidden by default; justify and scope any exception to the exact file
+        no-deprecated:
+          files:
+            - "$all"
+          deny:
+            - pkg: github.com/golang/protobuf
+              desc: use google.golang.org/protobuf instead
+            - pkg: github.com/satori/go.uuid
+              desc: use github.com/google/uuid instead
+            - pkg: github.com/gofrs/uuid$
+              desc: use github.com/gofrs/uuid/v5 or later
+        no-os-exec:
+          files:
+            - "!$test"
+          deny:
+            - pkg: os/exec
+              desc: subprocess execution is forbidden by default; justify the use case to Brian and scope an exclusion to the exact adapter file
+        no-flag:
+          files:
+            - "!$test"
+          deny:
+            - pkg: flag
+              desc: flag parsing is forbidden by default; scope an exclusion only to the CLI entrypoint package (e.g. !**/internal/cli/**)
+        no-insecure-rand:
+          files:
+            - "!$test"
+          deny:
+            - pkg: math/rand$
+              desc: use crypto/rand; justify and scope any non-cryptographic math/rand/v2 exception to the exact file
+            - pkg: math/rand/v2$
+              desc: math/rand/v2 is forbidden by default; use crypto/rand, or justify and scope an exception to the exact non-security file
+        no-stdlib-log:
+          files:
+            - "!$test"
+          deny:
+            - pkg: log$
+              desc: use structured log/slog (services) or return errors to the caller (libraries)
+        no-testing-in-prod:
+          files:
+            - "!$test"
+          deny:
+            - pkg: testing
+              desc: testing belongs only in _test.go files
+        # Library profile (e.g. bkit): also enable this rule so libraries stay silent.
+        # no-slog-in-library:
+        #   files:
+        #     - "!$test"
+        #   deny:
+        #     - pkg: log/slog
+        #       desc: libraries never log; return values or errors to the caller
+
+    errcheck:
+      check-type-assertions: true
+      check-blank: true
+
+    exhaustive:
+      check:
+        - switch
+        - mapliteral
+        - typeswitch
+      default-signifies-exhaustive: false
+
+    exhaustruct_v5:
+      ignore-patterns:
+        # Standard library structs commonly initialized partially
+        - ^net/http\.Client$
+        - ^net/http\.Cookie$
+        - ^net/http\.Request$
+        - ^net/http\.Response$
+        - ^net/http\.Server$
+        - ^net/http\.Transport$
+        - ^net/url\.URL$
+        - ^os/exec\.Cmd$
+        - ^reflect\.StructField$
+        # Common third-party option/config structs
+        - ^github\.com/prometheus/client_golang/.+Opts$
+        - ^github\.com/spf13/cobra\.Command$
+        - ^github\.com/spf13/cobra\.CompletionOptions$
+        - ^github\.com/stretchr/testify/mock\.Mock$
+        - ^github\.com/testcontainers/testcontainers-go\..+Request$
+        - ^github\.com/testcontainers/testcontainers-go\.FromDockerfile$
+        - ^golang\.org/x/tools/go/analysis\.Analyzer$
+        - ^google\.golang\.org/protobuf/.+Options$
+        - ^gopkg\.in/yaml\.v3\.Node$
+
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: '^http\.(DefaultClient|Get|Post|PostForm|Head)$'
+          msg: use an explicit *http.Client with timeouts instead of net/http default helpers
+        - pattern: '^time\.Sleep$'
+          msg: use a context-aware timer (select on ctx.Done() and time.NewTimer) instead of time.Sleep
+        - pattern: '^(fmt\.Print(f|ln)?|print|println)$'
+          msg: never write directly to stdout with fmt.Print*/print/println; use log/slog in services, fmt.Fprint* with an explicit io.Writer in CLIs, or return values/errors in libraries
+
+    funcorder:
+      struct-method: false
+
+    funlen:
+      lines: 60
+      statements: 40
+
+    gochecksumtype:
+      default-signifies-exhaustive: false
+
+    gocognit:
+      min-complexity: 15
+
+    gocritic:
+      settings:
+        captLocal:
+          paramsOnly: false
+        underef:
+          skipRecvDeref: false
+
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment
+      settings:
+        shadow:
+          strict: true
+
+    inamedparam:
+      skip-single-param: true
+
+    interfacebloat:
+      max: 8
+
+    misspell:
+      locale: US
+
+    mnd:
+      ignored-functions:
+        - args\.Error
+        - flag\.Arg
+        - flag\.Duration.*
+        - flag\.Float.*
+        - flag\.Int.*
+        - flag\.Uint.*
+        - os\.Chmod
+        - os\.Mkdir.*
+        - os\.OpenFile
+        - os\.WriteFile
+        - prometheus\.ExponentialBuckets.*
+        - prometheus\.LinearBuckets
+
+    nilnil:
+      checked-types:
+        - chan
+        - func
+        - iface
+        - ptr
+        - uintptr
+        - unsafeptr
+
+    nolintlint:
+      allow-unused: false
+      require-explanation: true
+      require-specific: true
+
+    perfsprint:
+      strconcat: false
+
+    reassign:
+      patterns:
+        - ".*"
+
+    revive:
+      rules:
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: empty-block
+        - name: error-naming
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: exported
+        - name: increment-decrement
+        - name: indent-error-flow
+        - name: package-comments
+        - name: range
+        - name: receiver-naming
+        - name: redefines-builtin-id
+        - name: superfluous-else
+        - name: time-naming
+        - name: unreachable-code
+        - name: var-declaration
+        - name: var-naming
+
+    rowserrcheck:
+      packages:
+        - github.com/jmoiron/sqlx
+
+    sloglint:
+      no-global: all
+      context: scope
+
+    staticcheck:
+      checks:
+        - all
+
+    usetesting:
+      os-temp-dir: true
+
+    wsl_v5:
+      allow-first-in-block: true
+      allow-whole-block: false
+      branch-max-lines: 2
+
+  exclusions:
+    generated: lax
+    warn-unused: true
+    presets:
+      - std-error-handling
+      - common-false-positives
+    paths:
+      - vendor
+      - node_modules
+    rules:
+      # Tests may use table-driven literals, fixture helpers, and direct error
+      # comparisons, while keeping errcheck, bodyclose, and noctx enforced.
+      - path: '_test\.go$'
+        linters:
+          - dupl
+          - err113
+          - exhaustruct_v5
+          - forbidigo
+          - funlen
+          - goconst
+          - gosec
+          - mnd
+          - wrapcheck
+      - path: '_test\.go$'
+        linters:
+          - errorlint
+        text: 'comparing with [!=]= will fail on wrapped errors'
+      # Generated files (e.g. templ, protobuf) are verified by regeneration
+      # drift checks in CI rather than hand-style linters.
+      - path: '(_templ|\.pb)\.go$'
+        linters:
+          - exhaustruct_v5
+          - funlen
+          - gosec
+          - mnd
+          - perfsprint
+          - revive
+          - unparam
+          - usestdlibvars
+          - wsl_v5
