@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "payload_type": "account_snapshot",
+  "source": "manual-bootstrap",
+  "exported_at": "2026-12-01T15:10:00Z",
+  "payload": {
+    "as_of_date": "2026-11-30",
+    "accounts": [
+      {
+        "institution": "Amex",
+        "name": "HYSA",
+        "mask_last4": "2270",
+        "account_group": "cash",
+        "tax_bucket": "taxable",
+        "rate_type": "apy",
+        "annual_rate_pct": "3.40",
+        "fee_pct": "0.00",
+        "monthly_contrib": "800.00",
+        "balance": "58400.00"
+      }
+    ]
+  }
+}

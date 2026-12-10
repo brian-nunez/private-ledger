@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "payload_type": "pay_stubs",
+  "source": "adp-paystub-converter",
+  "exported_at": "2026-12-01T15:05:00Z",
+  "payload": {
+    "records": [
+      {
+        "pay_date": "2026-11-28",
+        "source": "Acme Corp - Bi-Weekly Paycheck",
+        "stub_type": "paycheck",
+        "status": "actual",
+        "gross": "6346.15",
+        "pre_tax": "1069.23",
+        "federal_tax": "918.40",
+        "state_tax": "304.60",
+        "social_security": "0.00",
+        "medicare": "92.02",
+        "net": "3961.90",
+        "external_id": "adp-2026-11-28"
+      }
+    ]
+  }
+}
