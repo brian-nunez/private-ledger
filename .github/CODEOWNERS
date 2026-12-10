@@ -1,0 +1,10 @@
+# Default owner for everything.
+*       @brian-nunez
+
+# Protected guardrail and enforcement paths.
+/.golangci.yml                          @brian-nunez
+/Makefile                               @brian-nunez
+/scripts/                               @brian-nunez
+/.github/                               @brian-nunez
+/AGENTS.md                              @brian-nunez
+/internal/domain/boundary_test.go       @brian-nunez

@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Format, lint, vet, security and test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Cache pinned tools
+        uses: actions/cache@v4
+        with:
+          path: .tools
+          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/tools.sh') }}
+
+      - name: Install pinned tools
+        run: make tools
+
+      - name: Run PR checks
+        run: make check
+
+      - name: Verify clean working tree
+        run: |
+          status="$(git status --porcelain)"
+          if [ -n "${status}" ]; then
+            echo "Working tree has uncommitted changes after make check:" >&2
+            echo "${status}" >&2
+            exit 1
+          fi

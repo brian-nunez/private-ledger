@@ -1,0 +1,87 @@
+SHELL := /usr/bin/env bash
+.SHELLFLAGS := -euo pipefail -c
+
+TOOLS_DIR := $(CURDIR)/.tools
+GOLANGCI_LINT := $(TOOLS_DIR)/golangci-lint
+GOVULNCHECK := $(TOOLS_DIR)/govulncheck
+DEADCODE := $(TOOLS_DIR)/deadcode
+
+.PHONY: tools fmt fmt-check vet lint vuln deadcode test test-scripts tidy-check guardrail-check check
+
+tools:
+	./scripts/tools.sh
+
+fmt: tools
+	@if [ -n "$$(go list ./... 2>/dev/null)" ]; then \
+		"$(GOLANGCI_LINT)" fmt ./...; \
+		"$(GOLANGCI_LINT)" run --fix ./...; \
+	else \
+		echo "No Go packages yet; skipping fmt."; \
+	fi
+
+fmt-check: tools
+	@if [ -n "$$(go list ./... 2>/dev/null)" ]; then \
+		diff_out="$$("$(GOLANGCI_LINT)" fmt --diff ./...)"; \
+		if [ -n "$$diff_out" ]; then \
+			echo "$$diff_out"; \
+			exit 1; \
+		fi; \
+	else \
+		echo "No Go packages yet; skipping fmt-check."; \
+	fi
+
+vet:
+	@if [ -n "$$(go list ./... 2>/dev/null)" ]; then \
+		go vet ./...; \
+	else \
+		echo "No Go packages yet; skipping vet."; \
+	fi
+
+lint: tools
+	@"$(GOLANGCI_LINT)" config verify
+	@if [ -n "$$(go list ./... 2>/dev/null)" ]; then \
+		"$(GOLANGCI_LINT)" run ./...; \
+	else \
+		echo "No Go packages yet; skipping lint."; \
+	fi
+
+vuln: tools
+	@if [ -n "$$(go list ./... 2>/dev/null)" ]; then \
+		"$(GOVULNCHECK)" ./...; \
+	else \
+		echo "No Go packages yet; skipping vuln."; \
+	fi
+
+deadcode: tools
+	@if [ -n "$$(go list ./... 2>/dev/null)" ]; then \
+		out="$$("$(DEADCODE)" -test ./...)"; \
+		if [ -n "$$out" ]; then \
+			echo "Unreachable functions detected:"; \
+			echo "$$out"; \
+			exit 1; \
+		fi; \
+	else \
+		echo "No Go packages yet; skipping deadcode."; \
+	fi
+
+test:
+	@if [ -n "$$(go list ./... 2>/dev/null)" ]; then \
+		go test -race ./...; \
+	else \
+		echo "No Go packages yet; skipping test."; \
+	fi
+
+test-scripts:
+	./scripts/guardrail-check_test.sh
+
+tidy-check:
+	@if [ -n "$$(go list ./... 2>/dev/null)" ]; then \
+		go mod tidy -diff; \
+	else \
+		echo "No Go packages yet; skipping tidy-check."; \
+	fi
+
+guardrail-check:
+	./scripts/guardrail-check.sh --base "$${GUARDRAIL_BASE:-origin/main}" --head "$${GUARDRAIL_HEAD:-HEAD}"
+
+check: fmt-check vet lint vuln deadcode test test-scripts tidy-check
