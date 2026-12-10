@@ -1,7 +1,6 @@
 package domain
 
 import (
-	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -20,34 +19,7 @@ const (
 // ParseMicroPct parses an exact decimal percentage string with optional leading
 // '-' and up to four fractional digits into MicroPct units.
 func ParseMicroPct(raw string) (MicroPct, error) {
-	if raw == "" {
-		return 0, fmt.Errorf("empty string: %w", ErrInvalidRate)
-	}
-
-	negative := false
-	s := raw
-
-	if s[0] == '-' {
-		negative = true
-		s = s[1:]
-	}
-
-	intPart, fracPart, err := splitDecimal(s, microPctMaxFracDigits, ErrInvalidRate)
-	if err != nil {
-		return 0, err
-	}
-
-	whole, err := parseUnsignedDigits(intPart, ErrInvalidRate)
-	if err != nil {
-		return 0, err
-	}
-
-	frac, err := parseScaledFraction(fracPart, microPctMaxFracDigits, ErrInvalidRate)
-	if err != nil {
-		return 0, err
-	}
-
-	combined, err := combineScaled(negative, whole, frac, microPctScale, ErrInvalidRate)
+	combined, err := parseScaledDecimal(raw, microPctMaxFracDigits, ErrInvalidRate)
 	if err != nil {
 		return 0, err
 	}
@@ -74,10 +46,8 @@ func (p MicroPct) Format() string {
 	whole := mag / microPctScale
 	frac := mag % microPctScale
 
-	fracStr := strconv.FormatUint(frac, moneyBase)
-	if len(fracStr) < microPctMaxFracDigits {
-		fracStr = strings.Repeat("0", microPctMaxFracDigits-len(fracStr)) + fracStr
-	}
+	rawFrac := strconv.FormatUint(frac, moneyBase)
+	fracStr := strings.Repeat("0", microPctMaxFracDigits-len(rawFrac)) + rawFrac
 
 	for len(fracStr) > microPctMinFracDigits && fracStr[len(fracStr)-1] == '0' {
 		fracStr = fracStr[:len(fracStr)-1]

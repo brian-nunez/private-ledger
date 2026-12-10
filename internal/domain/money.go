@@ -14,41 +14,15 @@ const (
 	moneyBase           = 10
 	moneyCentsPerUnit   = 100
 	moneyMaxFracDigits  = 2
-	moneyMinMagnitude   = uint64(math.MaxInt64) + 1
+	moneySignBitShift   = 63
+	moneyMinMagnitude   = uint64(1) << moneySignBitShift
 	moneySingleFracMult = 10
 )
 
 // ParseMoney parses an exact decimal string with optional leading '-' and up
 // to two fractional digits into integer cents.
 func ParseMoney(raw string) (Money, error) {
-	if raw == "" {
-		return 0, fmt.Errorf("empty string: %w", ErrInvalidMoney)
-	}
-
-	negative := false
-	s := raw
-
-	if s[0] == '-' {
-		negative = true
-		s = s[1:]
-	}
-
-	intPart, fracPart, err := splitDecimal(s, moneyMaxFracDigits, ErrInvalidMoney)
-	if err != nil {
-		return 0, err
-	}
-
-	whole, err := parseUnsignedDigits(intPart, ErrInvalidMoney)
-	if err != nil {
-		return 0, err
-	}
-
-	frac, err := parseScaledFraction(fracPart, moneyMaxFracDigits, ErrInvalidMoney)
-	if err != nil {
-		return 0, err
-	}
-
-	return combineScaled(negative, whole, frac, moneyCentsPerUnit, ErrInvalidMoney)
+	return parseScaledDecimal(raw, moneyMaxFracDigits, ErrInvalidMoney)
 }
 
 // Format renders the monetary amount as an exact decimal string with two
@@ -95,11 +69,9 @@ func (m Money) String() string {
 
 // Abs returns the non-negative magnitude of the monetary amount.
 func (m Money) Abs() Money {
-	if m < 0 {
-		return -m
-	}
+	mask := m >> moneySignBitShift
 
-	return m
+	return (m ^ mask) - mask
 }
 
 func splitDecimal(s string, maxFrac int, sentinel error) (string, string, error) {
@@ -119,7 +91,7 @@ func splitDecimal(s string, maxFrac int, sentinel error) (string, string, error)
 		return "", "", fmt.Errorf("incomplete decimal %q: %w", s, sentinel)
 	}
 
-	if strings.IndexByte(fracPart, '.') >= 0 {
+	if strings.Contains(fracPart, ".") {
 		return "", "", fmt.Errorf("multiple decimal points in %q: %w", s, sentinel)
 	}
 
@@ -130,61 +102,48 @@ func splitDecimal(s string, maxFrac int, sentinel error) (string, string, error)
 	return intPart, fracPart, nil
 }
 
-func parseUnsignedDigits(s string, sentinel error) (uint64, error) {
-	if s == "" {
-		return 0, fmt.Errorf("empty digits: %w", sentinel)
+func parseScaledDecimal(raw string, maxFrac int, sentinel error) (Money, error) {
+	if raw == "" {
+		return 0, fmt.Errorf("empty string: %w", sentinel)
 	}
 
-	var val uint64
+	negative := false
+	s := raw
 
-	for i := range len(s) {
-		ch := s[i]
-		if ch < '0' || ch > '9' {
-			return 0, fmt.Errorf("non-digit %q: %w", ch, sentinel)
-		}
-
-		digit := uint64(ch - '0')
-		if val > (math.MaxUint64-digit)/moneyBase {
-			return 0, fmt.Errorf("integer overflow: %w", sentinel)
-		}
-
-		val = val*moneyBase + digit
+	if s[0] == '-' {
+		negative = true
+		s = s[1:]
 	}
 
-	return val, nil
-}
-
-func parseScaledFraction(frac string, width int, sentinel error) (uint64, error) {
-	if frac == "" {
-		return 0, nil
-	}
-
-	val, err := parseUnsignedDigits(frac, sentinel)
+	intPart, fracPart, err := splitDecimal(s, maxFrac, sentinel)
 	if err != nil {
 		return 0, err
 	}
 
-	for range width - len(frac) {
-		val *= moneyBase
+	maxMag := uint64(math.MaxInt64)
+	if negative {
+		maxMag = moneyMinMagnitude
 	}
 
-	return val, nil
-}
+	var mag uint64
 
-func combineScaled(
-	negative bool,
-	whole uint64,
-	frac uint64,
-	scale uint64,
-	sentinel error,
-) (Money, error) {
-	if whole > (math.MaxUint64-frac)/scale {
-		return 0, fmt.Errorf("scaled overflow: %w", sentinel)
+	for i := range len(intPart) {
+		mag, err = appendDigitByte(mag, intPart[i], maxMag, sentinel)
+		if err != nil {
+			return 0, err
+		}
 	}
 
-	mag := whole*scale + frac
-	if mag == 0 {
-		return 0, nil
+	for i := range maxFrac {
+		ch := byte('0')
+		if i < len(fracPart) {
+			ch = fracPart[i]
+		}
+
+		mag, err = appendDigitByte(mag, ch, maxMag, sentinel)
+		if err != nil {
+			return 0, err
+		}
 	}
 
 	if negative {
@@ -192,16 +151,21 @@ func combineScaled(
 			return Money(math.MinInt64), nil
 		}
 
-		if mag > math.MaxInt64 {
-			return 0, fmt.Errorf("negative overflow: %w", sentinel)
-		}
-
 		return -Money(mag), nil
 	}
 
-	if mag > math.MaxInt64 {
-		return 0, fmt.Errorf("positive overflow: %w", sentinel)
+	return Money(mag), nil
+}
+
+func appendDigitByte(mag uint64, ch byte, maxMag uint64, sentinel error) (uint64, error) {
+	if ch < '0' || ch > '9' {
+		return 0, fmt.Errorf("non-digit %q: %w", ch, sentinel)
 	}
 
-	return Money(mag), nil
+	digit := uint64(ch - '0')
+	if mag > (maxMag-digit)/moneyBase {
+		return 0, fmt.Errorf("integer overflow: %w", sentinel)
+	}
+
+	return mag*moneyBase + digit, nil
 }

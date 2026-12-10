@@ -14,30 +14,32 @@ type Date struct {
 }
 
 const (
-	dateStringLen   = 10
-	dateYearEnd     = 4
-	dateMonthStart  = 5
-	dateMonthEnd    = 7
-	dateDayStart    = 8
-	dateMinYear     = 1
-	dateMaxYear     = 9999
-	dateMinMonth    = 1
-	dateMaxMonth    = 12
-	dateMinDay      = 1
-	dateLeapDiv4    = 4
-	dateLeapDiv100  = 100
-	dateLeapDiv400  = 400
-	dateTwoDigits   = 2
-	dateFourDigits  = 4
-	monthFeb        = 2
-	monthApr        = 4
-	monthJun        = 6
-	monthSep        = 9
-	monthNov        = 11
-	daysInFebNormal = 28
-	daysInFebLeap   = 29
-	daysInShortMon  = 30
-	daysInLongMon   = 31
+	dateStringLen     = 10
+	dateYearEnd       = 4
+	dateMonthStart    = 5
+	dateMonthEnd      = 7
+	dateDayStart      = 8
+	dateMinYear       = 1
+	dateMaxYear       = 9999
+	dateMinMonth      = 1
+	dateMaxMonth      = 12
+	dateMinDay        = 1
+	dateLeapDiv4      = 4
+	dateLeapDiv100    = 100
+	dateLeapDiv400    = 400
+	dateTwoDigits     = 2
+	dateFourDigits    = 4
+	monthFeb          = 2
+	monthApr          = 4
+	monthJun          = 6
+	monthSep          = 9
+	monthNov          = 11
+	daysInFebNormal   = 28
+	daysInFebLeap     = 29
+	daysInShortMon    = 30
+	daysInLongMon     = 31
+	dateSortYearMult  = 10000
+	dateSortMonthMult = 100
 )
 
 // ParseDate parses a strict ISO-8601 calendar date string in YYYY-MM-DD format.
@@ -97,15 +99,11 @@ func (d Date) IsZero() bool {
 
 // Before reports whether d is strictly earlier than other.
 func (d Date) Before(other Date) bool {
-	if d.year != other.year {
-		return d.year < other.year
-	}
+	return d.sortKey() < other.sortKey()
+}
 
-	if d.month != other.month {
-		return d.month < other.month
-	}
-
-	return d.day < other.day
+func (d Date) sortKey() int {
+	return d.year*dateSortYearMult + d.month*dateSortMonthMult + d.day
 }
 
 // After reports whether d is strictly later than other.
@@ -190,8 +188,8 @@ func isLeapYear(year int) bool {
 
 func writeZeroPadded(b *strings.Builder, val, width int) {
 	s := strconv.Itoa(val)
-	if len(s) < width {
-		b.WriteString(strings.Repeat("0", width-len(s)))
+	for range width - len(s) {
+		b.WriteByte('0')
 	}
 
 	b.WriteString(s)

@@ -37,7 +37,18 @@ jobs:
         run: make tools
 
       - name: Run PR checks
-        run: make check
+        run: |
+          set -euo pipefail
+          make check | tee /tmp/ci-check.log
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "## Unit Test Coverage"
+              echo '```text'
+              grep -E '(coverage:|total:|Total statement coverage:)' /tmp/ci-check.log || true
+              echo '```'
+            } >> "${GITHUB_STEP_SUMMARY}"
+          fi
+          rm -f /tmp/ci-check.log
 
       - name: Verify clean working tree
         run: |

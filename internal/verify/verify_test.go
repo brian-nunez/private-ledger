@@ -367,78 +367,109 @@ func TestEvaluatePayStubs(t *testing.T) {
 			)
 		}
 	})
+}
 
-	t.Run("duplicate and manual override conflict on pay stubs", func(t *testing.T) {
-		t.Parallel()
+func TestEvaluatePayStubsDuplicateAndConflict(t *testing.T) {
+	t.Parallel()
 
-		reader := newStubReader()
-		date := mustDate(t, "2026-11-28")
-		fpDup := domain.PayStubFingerprint(
-			date,
-			"Acme",
-			domain.StubTypePaycheck,
-			1000,
-			800,
-			"ext-1",
-		)
-		fpConflict := domain.PayStubFingerprint(
-			date,
-			"Acme",
-			domain.StubTypeBonus,
-			2000,
-			1500,
-			"ext-2",
-		)
+	reader := newStubReader()
+	date := mustDate(t, "2026-11-28")
+	fpDup := domain.PayStubFingerprint(
+		date,
+		"Acme",
+		domain.StubTypePaycheck,
+		1000,
+		800,
+		"ext-1",
+	)
+	fpConflict := domain.PayStubFingerprint(
+		date,
+		"Acme",
+		domain.StubTypeBonus,
+		2000,
+		1500,
+		"ext-2",
+	)
 
-		reader.stubByFP[fpDup] = domain.PayStub{ID: "ps-dup"}
-		reader.stubByFP[fpConflict] = domain.PayStub{
-			ID:               "ps-edited",
-			OverriddenFields: []string{"gross_cents"},
-		}
+	reader.stubByFP[fpDup] = domain.PayStub{ID: "ps-dup"}
+	reader.stubByFP[fpConflict] = domain.PayStub{
+		ID:               "ps-edited",
+		OverriddenFields: []string{"gross_cents"},
+	}
 
-		payload := &schema.ImportPayload{
-			SchemaVersion: 1,
-			PayloadType:   domain.PayloadTypePayStubs,
-			Source:        "adp",
-			PayStubs: &schema.PayStubsPayload{
-				Records: []schema.PayStubRecord{
-					{
-						PayDate:    date,
-						Source:     "Acme",
-						StubType:   domain.StubTypePaycheck,
-						Status:     domain.StubStatusActual,
-						Gross:      1000,
-						FederalTax: 200,
-						Net:        800,
-						ExternalID: "ext-1",
-					},
-					{
-						PayDate:    date,
-						Source:     "Acme",
-						StubType:   domain.StubTypeBonus,
-						Status:     domain.StubStatusActual,
-						Gross:      2000,
-						FederalTax: 500,
-						Net:        1500,
-						ExternalID: "ext-2",
-					},
+	payload := &schema.ImportPayload{
+		SchemaVersion: 1,
+		PayloadType:   domain.PayloadTypePayStubs,
+		Source:        "adp",
+		PayStubs: &schema.PayStubsPayload{
+			Records: []schema.PayStubRecord{
+				{
+					PayDate:    date,
+					Source:     "Acme",
+					StubType:   domain.StubTypePaycheck,
+					Status:     domain.StubStatusActual,
+					Gross:      1000,
+					FederalTax: 200,
+					Net:        800,
+					ExternalID: "ext-1",
+				},
+				{
+					PayDate:    date,
+					Source:     "Acme",
+					StubType:   domain.StubTypeBonus,
+					Status:     domain.StubStatusActual,
+					Gross:      2000,
+					FederalTax: 500,
+					Net:        1500,
+					ExternalID: "ext-2",
 				},
 			},
-		}
+		},
+	}
 
-		report, err := verify.Evaluate(t.Context(), payload, reader)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+	report, err := verify.Evaluate(t.Context(), payload, reader)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 
-		if len(report.Duplicates) != 1 || len(report.Conflicts) != 1 {
-			t.Fatalf(
-				"expected 1 duplicate and 1 conflict, got %+v / %+v",
-				report.Duplicates,
-				report.Conflicts,
-			)
-		}
-	})
+	if len(report.Duplicates) != 1 || report.Duplicates[0].Fingerprint != fpDup {
+		t.Fatalf("expected 1 duplicate with fp %s, got %+v", fpDup, report.Duplicates)
+	}
+
+	if len(report.Conflicts) != 1 || report.Conflicts[0].EntityID != "ps-edited" {
+		t.Fatalf("expected 1 conflict on ps-edited, got %+v", report.Conflicts)
+	}
+}
+
+func TestEvaluatePayStubValidationErrors(t *testing.T) {
+	t.Parallel()
+
+	payload := &schema.ImportPayload{
+		SchemaVersion: 1,
+		PayloadType:   domain.PayloadTypePayStubs,
+		Source:        "adp",
+		PayStubs: &schema.PayStubsPayload{
+			Records: []schema.PayStubRecord{
+				{
+					PayDate:  domain.Date{},
+					Source:   "   ",
+					StubType: domain.StubType("invalid"),
+					Status:   domain.StubStatus("invalid"),
+					Gross:    1000,
+					Net:      1000,
+				},
+			},
+		},
+	}
+
+	report, err := verify.Evaluate(t.Context(), payload, newStubReader())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(report.Errors) != 4 {
+		t.Fatalf("expected 4 validation errors, got %+v", report.Errors)
+	}
 }
 
 func TestEvaluateAccountSnapshot(t *testing.T) {
@@ -454,7 +485,7 @@ func TestEvaluateAccountSnapshot(t *testing.T) {
 				{
 					Institution:  "Amex",
 					Name:         "HYSA",
-					MaskLast4:    "2270",
+					MaskLast4:    "0279",
 					AccountGroup: domain.AccountGroupCash,
 					TaxBucket:    domain.TaxBucketTaxable,
 					RateType:     domain.RateTypeAPY,
@@ -475,6 +506,9 @@ func TestEvaluateAccountSnapshot(t *testing.T) {
 
 	payload.AccountSnapshot.Accounts[0].MaskLast4 = "12ab"
 	payload.AccountSnapshot.Accounts[0].Institution = ""
+	payload.AccountSnapshot.Accounts[0].Name = " "
+	payload.AccountSnapshot.Accounts[0].AccountGroup = "invalid"
+	payload.AccountSnapshot.Accounts[0].TaxBucket = "invalid"
 	payload.AccountSnapshot.Accounts[0].RateType = "invalid"
 
 	report, err = verify.Evaluate(t.Context(), payload, newStubReader())
@@ -482,8 +516,8 @@ func TestEvaluateAccountSnapshot(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if len(report.Errors) != 3 {
-		t.Fatalf("expected 3 validation errors, got %+v", report.Errors)
+	if len(report.Errors) != 6 {
+		t.Fatalf("expected 6 validation errors, got %+v", report.Errors)
 	}
 }
 
@@ -607,4 +641,62 @@ func TestEvaluateStatementDateGapAndHistoricalBackfill(t *testing.T) {
 			t.Fatalf("expected 0 warnings on historical backfill, got %+v", report.Warnings)
 		}
 	})
+}
+
+func TestEvaluateStatementOccurrenceIndexAndInvalidTransactions(t *testing.T) {
+	t.Parallel()
+
+	reader := newStubReader()
+	reader.accounts[domain.AccountKey("Amex", "Checking", "7710")] = domain.Account{
+		ID:          "acct-1",
+		Institution: "Amex",
+		Name:        "Checking",
+		MaskLast4:   "7710",
+	}
+
+	txDate := mustDate(t, "2026-11-10")
+	fpSecond := domain.TransactionFingerprint("acct-1", txDate, -7500, "COFFEE SHOP", 1)
+	reader.txByFP[fpSecond] = domain.Transaction{ID: "tx-second"}
+
+	payload := validStatementPayload(t)
+	payload.Statement.OpeningBalance = new(domain.Money(100000))
+	payload.Statement.ClosingBalance = new(domain.Money(85000))
+	payload.Statement.Transactions = []schema.StatementTransaction{
+		{PostedDate: txDate, Description: "COFFEE SHOP", Amount: -7500},
+		{PostedDate: txDate, Description: "COFFEE SHOP", Amount: -7500},
+	}
+
+	report, err := verify.Evaluate(t.Context(), payload, reader)
+	if err != nil {
+		t.Fatalf("Evaluate: %v", err)
+	}
+
+	if report.HasErrors() {
+		t.Fatalf("unexpected errors: %+v", report.Errors)
+	}
+
+	if len(report.ToAdd) != 1 || len(report.Duplicates) != 1 ||
+		report.Duplicates[0].Fingerprint != fpSecond {
+		t.Fatalf(
+			"expected 1 ToAdd and 1 Duplicate for second occurrence, got ToAdd=%+v Duplicates=%+v",
+			report.ToAdd,
+			report.Duplicates,
+		)
+	}
+
+	invalidPayload := validStatementPayload(t)
+	invalidPayload.Statement.OpeningBalance = nil
+	invalidPayload.Statement.ClosingBalance = nil
+	invalidPayload.Statement.Transactions = []schema.StatementTransaction{
+		{PostedDate: domain.Date{}, Description: "   ", Amount: -100},
+	}
+
+	invalidReport, invalidErr := verify.Evaluate(t.Context(), invalidPayload, newStubReader())
+	if invalidErr != nil {
+		t.Fatalf("Evaluate invalid tx: %v", invalidErr)
+	}
+
+	if len(invalidReport.Errors) != 2 {
+		t.Fatalf("expected 2 transaction validation errors, got %+v", invalidReport.Errors)
+	}
 }

@@ -3,6 +3,7 @@ package schema_test
 import (
 	"errors"
 	"maps"
+	"strings"
 	"testing"
 
 	"github.com/brian-nunez/private-ledger/internal/domain"
@@ -51,6 +52,11 @@ func TestUpcasterRegistryUnsupportedVersions(t *testing.T) {
 	) {
 		t.Fatalf("invalid target version err = %v, want ErrUnsupportedSchemaVersion", err)
 	}
+
+	v1Reg, v1Err := schema.NewUpcasterRegistryWithVersion(1)
+	if v1Err != nil || v1Reg.CurrentVersion() != 1 {
+		t.Fatalf("NewUpcasterRegistryWithVersion(1) = (%v, %v), want version 1", v1Reg, v1Err)
+	}
 }
 
 func TestUpcasterRegistryRegistrationErrors(t *testing.T) {
@@ -97,11 +103,13 @@ func TestUpcasterRegistryMultiHop(t *testing.T) {
 		t.Fatalf("Register(1) failed: %v", regErr)
 	}
 
-	if _, hopErr := reg.UpcastToCurrent(1, map[string]any{"schema_version": 1}); !errors.Is(
-		hopErr,
-		domain.ErrUnsupportedSchemaVersion,
-	) {
-		t.Fatalf("missing hop err = %v, want ErrUnsupportedSchemaVersion", hopErr)
+	_, hopErr := reg.UpcastToCurrent(1, map[string]any{"schema_version": 1})
+	if !errors.Is(hopErr, domain.ErrUnsupportedSchemaVersion) ||
+		!strings.Contains(hopErr.Error(), "from version 2 to 3") {
+		t.Fatalf(
+			"missing hop err = %v, want ErrUnsupportedSchemaVersion mentioning from version 2 to 3",
+			hopErr,
+		)
 	}
 
 	if regErr := reg.Register(2, func(raw map[string]any) (map[string]any, error) {
@@ -120,5 +128,27 @@ func TestUpcasterRegistryMultiHop(t *testing.T) {
 
 	if res["schema_version"] != 3 || res["v2_added"] != true || res["v3_tag"] != "migrated" {
 		t.Fatalf("unexpected multi-hop result: %+v", res)
+	}
+}
+
+func TestUpcasterRegistryUpcasterErrorPropagation(t *testing.T) {
+	t.Parallel()
+
+	reg, err := schema.NewUpcasterRegistryWithVersion(2)
+	if err != nil {
+		t.Fatalf("NewUpcasterRegistryWithVersion(2) failed: %v", err)
+	}
+
+	stepErr := errors.New("broken step")
+
+	if regErr := reg.Register(1, func(_ map[string]any) (map[string]any, error) {
+		return nil, stepErr
+	}); regErr != nil {
+		t.Fatalf("Register(1) failed: %v", regErr)
+	}
+
+	_, err = reg.UpcastToCurrent(1, map[string]any{"schema_version": 1})
+	if !errors.Is(err, stepErr) || !strings.Contains(err.Error(), "v1->v2") {
+		t.Fatalf("upcast err = %v, want wrapped stepErr mentioning v1->v2", err)
 	}
 }

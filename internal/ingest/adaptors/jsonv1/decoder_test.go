@@ -264,3 +264,18 @@ func TestDecodeRunsMultiHopUpcaster(t *testing.T) {
 		)
 	}
 }
+
+func TestDecodeRejectsNullAndTrailingJSON(t *testing.T) {
+	t.Parallel()
+
+	dec := newStrictDecoder(t)
+
+	if _, err := dec.Decode([]byte(`null`), "null.json"); !errors.Is(err, jsonv1.ErrInvalidJSON) {
+		t.Fatalf("null json err = %v, want ErrInvalidJSON", err)
+	}
+
+	trailing := append(readFixture(t, "account_snapshot.json"), []byte(` {"extra": true}`)...)
+	if _, err := dec.Decode(trailing, "trailing.json"); !errors.Is(err, jsonv1.ErrInvalidJSON) {
+		t.Fatalf("trailing json err = %v, want ErrInvalidJSON", err)
+	}
+}

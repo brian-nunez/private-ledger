@@ -29,12 +29,13 @@ Run `make tools` once to install pinned binaries into `.tools/` before running c
 - `make vuln` — run pinned `govulncheck ./...`
 - `make deadcode` — fail if pinned `deadcode -test ./...` finds unreachable functions
 - `make test` — run `go test -race ./...`
+- `make coverage` — run `go test -race -coverprofile` across all packages, print coverage summary, and enforce `COVERAGE_MIN` (`80%` default)
 - `make test-fuzz` — run active Go fuzzing across all `Fuzz*` targets (`FUZZTIME=5s` default)
-- `make test-mutation` — run pinned `gremlins` mutation testing across core packages (`>=80%` efficacy)
+- `make test-mutation` — run pinned `gremlins` mutation testing across core packages (`100%` efficacy and coverage)
 - `make test-scripts` — run guardrail script self-tests (`scripts/guardrail-check_test.sh`)
 - `make tidy-check` — verify `go.mod` / `go.sum` are tidy (`go mod tidy -diff`)
 - `make guardrail-check` — audit git diff for protected guardrail edits, `//nolint`, and `t.Skip`
-- `make check` — run all PR gates in order (`fmt-check`, `vet`, `lint`, `vuln`, `deadcode`, `test`, `test-scripts`, `tidy-check`)
+- `make check` — run all PR gates in order (`fmt-check`, `vet`, `lint`, `vuln`, `deadcode`, `coverage`, `test-scripts`, `tidy-check`)
 
 ## Conventions
 

@@ -22,12 +22,18 @@ func TestParseAndFormatMoneyValid(t *testing.T) {
 		{raw: "12480.42", want: 1248042, formatted: "12480.42"},
 		{raw: "-5.67", want: -567, formatted: "-5.67"},
 		{raw: "-0.05", want: -5, formatted: "-0.05"},
+		{raw: "0.10", want: 10, formatted: "0.10"},
 		{raw: "1.5", want: 150, formatted: "1.50"},
 		{raw: "100", want: 10000, formatted: "100.00"},
 		{
 			raw:       "92233720368547758.07",
 			want:      domain.Money(math.MaxInt64),
 			formatted: "92233720368547758.07",
+		},
+		{
+			raw:       "-92233720368547758.07",
+			want:      domain.Money(-math.MaxInt64),
+			formatted: "-92233720368547758.07",
 		},
 		{
 			raw:       "-92233720368547758.08",
@@ -56,7 +62,9 @@ func TestParseAndFormatMoneyValid(t *testing.T) {
 		})
 	}
 
-	if domain.Money(-567).Abs() != 567 || domain.Money(567).Abs() != 567 {
+	if domain.Money(-567).Abs() != 567 ||
+		domain.Money(567).Abs() != 567 ||
+		domain.Money(0).Abs() != 0 {
 		t.Fatal("Money.Abs() failed")
 	}
 }
@@ -166,6 +174,92 @@ func TestParseDateValidAndComparisons(t *testing.T) {
 
 	if _, leapErr := domain.ParseDate("2000-02-29"); leapErr != nil {
 		t.Fatalf("2000-02-29 should be valid: %v", leapErr)
+	}
+}
+
+func TestDateBoundaryAndBefore(t *testing.T) {
+	t.Parallel()
+
+	minDate := mustParseDate(t, "0001-01-01")
+	if minDate.String() != "0001-01-01" {
+		t.Fatalf("minDate.String() = %q, want 0001-01-01", minDate.String())
+	}
+
+	maxDate := mustParseDate(t, "9999-12-31")
+	if maxDate.String() != "9999-12-31" {
+		t.Fatalf("maxDate.String() = %q, want 9999-12-31", maxDate.String())
+	}
+
+	sameYearEarlierMonth := mustParseDate(t, "2026-01-31")
+	sameYearLaterMonth := mustParseDate(t, "2026-02-01")
+	sameMonthLaterDay := mustParseDate(t, "2026-01-30")
+	priorYearEnd := mustParseDate(t, "2025-12-31")
+
+	if sameYearEarlierMonth.Before(sameYearEarlierMonth) {
+		t.Fatal("identical date must not be Before itself")
+	}
+
+	if !priorYearEnd.Before(sameYearLaterMonth) || sameYearLaterMonth.Before(priorYearEnd) {
+		t.Fatal("cross-year comparison failed")
+	}
+
+	if !sameYearEarlierMonth.Before(sameYearLaterMonth) ||
+		sameYearLaterMonth.Before(sameYearEarlierMonth) {
+		t.Fatal("same-year month comparison failed")
+	}
+
+	if !sameMonthLaterDay.Before(sameYearEarlierMonth) ||
+		sameYearEarlierMonth.Before(sameMonthLaterDay) {
+		t.Fatal("same-month day comparison failed")
+	}
+}
+
+func mustParseDate(t *testing.T, raw string) domain.Date {
+	t.Helper()
+
+	d, err := domain.ParseDate(raw)
+	if err != nil {
+		t.Fatalf("ParseDate(%q): %v", raw, err)
+	}
+
+	return d
+}
+
+func TestDateNextDay(t *testing.T) {
+	t.Parallel()
+
+	var zero domain.Date
+	if !zero.NextDay().IsZero() {
+		t.Fatalf("zero.NextDay() = %v, want zero", zero.NextDay())
+	}
+
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{in: "2026-03-14", want: "2026-03-15"},
+		{in: "2026-01-31", want: "2026-02-01"},
+		{in: "2026-02-28", want: "2026-03-01"},
+		{in: "2024-02-28", want: "2024-02-29"},
+		{in: "2024-02-29", want: "2024-03-01"},
+		{in: "2026-04-30", want: "2026-05-01"},
+		{in: "2026-12-31", want: "2027-01-01"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.in, func(t *testing.T) {
+			t.Parallel()
+
+			d, err := domain.ParseDate(tc.in)
+			if err != nil {
+				t.Fatalf("ParseDate(%q): %v", tc.in, err)
+			}
+
+			got := d.NextDay()
+			if got.String() != tc.want {
+				t.Fatalf("(%s).NextDay() = %s, want %s", tc.in, got.String(), tc.want)
+			}
+		})
 	}
 }
 
