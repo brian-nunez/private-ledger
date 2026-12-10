@@ -7,8 +7,24 @@ GOVULNCHECK := $(TOOLS_DIR)/govulncheck
 DEADCODE := $(TOOLS_DIR)/deadcode
 GREMLINS := $(TOOLS_DIR)/gremlins
 FUZZTIME ?= 5s
+export UNIT_COVERAGE_THRESHOLD := 100
+export FUZZ_COVERAGE_THRESHOLD := 100
+export MUTATION_COVERAGE_THRESHOLD := 100
+export MUTATION_EFFICACY_THRESHOLD := 100
 
-.PHONY: tools fmt fmt-check vet lint vuln deadcode test coverage test-fuzz test-mutation test-scripts tidy-check guardrail-check check
+FUZZ_ENTRY_POINTS := cmd/ledger/args.go:parseCommandArgs \
+	internal/controller/controller.go:Verify \
+	internal/domain/date.go:ParseDate internal/domain/micropct.go:ParseMicroPct \
+	internal/domain/money.go:ParseMoney \
+	internal/ingest/batch.go:Verify internal/ingest/batch.go:Commit \
+	internal/ingest/batch.go:Reject internal/ingest/batch.go:Rollback \
+	internal/ingest/adaptors/jsonv1/decoder.go:Decode \
+	internal/ledger/adaptors/sqlite/reads.go:ListTransactions \
+	internal/ledger/adaptors/sqlite/reads.go:buildListTransactionsQuery \
+	internal/ledger/rules.go:MatchRule internal/schema/upcaster.go:UpcastToCurrent \
+	internal/storage/sqlitevault/migrations.go:parseMigrationVersion internal/verify/evaluate.go:Evaluate
+
+.PHONY: tools fmt fmt-check vet lint vuln deadcode test coverage fuzz-coverage test-fuzz test-mutation test-scripts tidy-check guardrail-check check
 
 tools:
 	./scripts/tools.sh
@@ -77,20 +93,37 @@ coverage:
 	@set -euo pipefail; \
 	tmp="$$(mktemp -d)"; \
 	trap 'rm -rf "$$tmp"' EXIT; \
-	go test -race -covermode=atomic -coverprofile="$$tmp/statements" ./...; \
-	go build -race -cover -covermode=atomic -coverpkg=./cmd/ledger -o "$$tmp/ledger" ./cmd/ledger; \
-	GOCOVERDIR="$$tmp" "$$tmp/ledger" --help > "$$tmp/help"; \
-	grep -Fx 'usage: ledger <command> [flags] [args]' "$$tmp/help" > /dev/null; \
-	go tool covdata textfmt -i="$$tmp" -o="$$tmp/cli"; \
-	tail -n +2 "$$tmp/cli" >> "$$tmp/statements"; \
-	go tool cover -func="$$tmp/statements" | tail -n 1; \
-	awk 'NR > 1 { hits[$$1] += $$3 } END { \
-		for (block in hits) if (hits[block] == 0) { print "Uncovered statement block: " block; missing++ } \
-		if (missing || !length(hits)) exit 1; \
-		print "100% statement coverage (race-enabled tests and CLI startup)" \
+	go test -race -run='^Test' -covermode=atomic -coverprofile="$$tmp/statements" ./...; \
+	awk -v threshold="$$UNIT_COVERAGE_THRESHOLD" 'NR > 1 { \
+		total += $$2; if ($$3 > 0) covered += $$2; else missing[$$1] = 1 \
+	} END { \
+		if (total && covered * 100 >= threshold * total) exit 0; \
+		for (block in missing) print "Uncovered statement block: " block > "/dev/stderr"; \
+		exit 1 \
 	}' "$$tmp/statements"
 
-test-fuzz:
+fuzz-coverage:
+	@set -euo pipefail; \
+	tmp="$$(mktemp -d)"; \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	module="$$(go list -m)"; \
+	go test -run='^Fuzz' -coverprofile="$$tmp/statements" ./...; \
+	printf '\nFuzz entry-point statement coverage\n'; \
+	go tool cover -func="$$tmp/statements" | \
+	awk -v module="$$module/" -v entries="$(FUZZ_ENTRY_POINTS)" -v threshold="$$FUZZ_COVERAGE_THRESHOLD" ' \
+		BEGIN { n = split(entries, names); for (i = 1; i <= n; i++) expected[names[i]] = 1 } \
+		index($$1, module) == 1 { \
+			file = substr($$1, length(module) + 1); sub(/:[0-9]+:$$/, "", file); \
+			entry = file ":" $$2; if (!(entry in expected)) next; \
+			print; seen[entry] = 1; if ($$3 + 0 < threshold) failed = 1 \
+		} END { \
+			for (entry in expected) if (!(entry in seen)) { \
+				print "Missing fuzz coverage entry point: " entry > "/dev/stderr"; failed = 1 \
+			} \
+			exit failed \
+		}'
+
+test-fuzz: fuzz-coverage
 	@set -euo pipefail; \
 	packages="$$(go list ./...)"; \
 	tmp="$$(mktemp -d)"; \
@@ -114,7 +147,8 @@ test-fuzz:
 	echo "Ran $$count fuzz targets"
 
 test-mutation: tools
-	@"$(GREMLINS)" unleash --threshold-efficacy=100 --threshold-mcover=100 \
+	@"$(GREMLINS)" unleash --threshold-efficacy="$$MUTATION_EFFICACY_THRESHOLD" \
+		--threshold-mcover="$$MUTATION_COVERAGE_THRESHOLD" \
 		--fail-on=timed-out,errored --output-statuses=lctre
 
 test-scripts:

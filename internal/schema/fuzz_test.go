@@ -101,3 +101,40 @@ func FuzzUpcastToCurrent(f *testing.F) {
 		runUpcastFuzzCase(t, targetVersion, fromVersion, key, val)
 	})
 }
+
+func FuzzUpcastFailure(f *testing.F) {
+	f.Add("legacy", false)
+	f.Add("legacy", true)
+
+	stepErr := errors.New("upcast step failed")
+
+	f.Fuzz(func(t *testing.T, value string, registered bool) {
+		reg, err := schema.NewUpcasterRegistryWithVersion(2)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		want := domain.ErrUnsupportedSchemaVersion
+
+		if registered {
+			if regErr := reg.Register(1, func(map[string]any) (map[string]any, error) {
+				return nil, stepErr
+			}); regErr != nil {
+				t.Fatal(regErr)
+			}
+
+			want = stepErr
+		}
+
+		input := map[string]any{"schema_version": 1, "source": value}
+
+		out, upcastErr := reg.UpcastToCurrent(1, input)
+		if out != nil || !errors.Is(upcastErr, want) {
+			t.Fatalf("failed upcast = (%v, %v), want %v", out, upcastErr, want)
+		}
+
+		if input["schema_version"] != 1 || input["source"] != value {
+			t.Fatalf("failed upcast changed its input: %v", input)
+		}
+	})
+}

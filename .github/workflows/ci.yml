@@ -38,17 +38,17 @@ jobs:
 
       - name: Run PR checks
         shell: bash
-        run: make check | tee "$RUNNER_TEMP/ci-check.log"
+        run: make check 2>&1 | tee "$RUNNER_TEMP/ci-check.log"
 
       - name: Publish statement coverage
         if: always()
         run: |
           if [ -f "$RUNNER_TEMP/ci-check.log" ]; then
-            grep -E '(coverage:|total:|statement coverage|Uncovered statement block:)' "$RUNNER_TEMP/ci-check.log" \
+            grep -E '(coverage:|Uncovered statement block:)' "$RUNNER_TEMP/ci-check.log" \
               > "$RUNNER_TEMP/coverage-summary" || true
             if [ -s "$RUNNER_TEMP/coverage-summary" ]; then
               {
-                echo "## Statement coverage"
+                echo "## Unit test statement coverage"
                 echo '```text'
                 cat "$RUNNER_TEMP/coverage-summary"
                 echo '```'
@@ -87,7 +87,7 @@ jobs:
       - name: Install pinned tools
         run: make tools
 
-      - name: Run fuzz tests
+      - name: Check fuzz seed coverage and run active fuzzing
         run: make test-fuzz
 
       - name: Run mutation tests

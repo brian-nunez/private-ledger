@@ -54,8 +54,9 @@ func assertFuzzBatchStep(t *testing.T, batch *ingest.Batch, op byte) bool {
 func FuzzBatchStateMachine(f *testing.F) {
 	f.Add(uint8(0), []byte{0, 1, 3})
 	f.Add(uint8(0), []byte{2, 0, 1, 2, 3})
-	f.Add(uint8(1), []byte{1, 3, 0, 1, 2, 3})
-	f.Add(uint8(2), []byte{3, 0, 1, 2, 3})
+	f.Add(uint8(0), []byte{1, 3})
+	f.Add(uint8(1), []byte{0, 3, 2})
+	f.Add(uint8(2), []byte{0, 1, 2, 3})
 	f.Add(uint8(3), []byte{0, 1, 2, 3})
 	f.Add(uint8(4), []byte{0, 1, 2, 3})
 

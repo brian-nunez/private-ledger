@@ -8,13 +8,27 @@ import (
 	"os"
 )
 
+type invocation struct {
+	args   []string
+	stdout io.Writer
+	stderr io.Writer
+	exit   func(int)
+}
+
 const (
 	exitOK    = 0
 	exitError = 1
 )
 
+var process = invocation{
+	args:   os.Args[1:],
+	stdout: os.Stdout,
+	stderr: os.Stderr,
+	exit:   os.Exit,
+}
+
 func main() {
-	os.Exit(run(context.Background(), os.Args[1:], os.Stdout, os.Stderr))
+	process.exit(run(context.Background(), process.args, process.stdout, process.stderr))
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
