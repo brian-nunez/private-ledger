@@ -1,72 +1,72 @@
 # PL-010: Strict CSV Ingestion Adapter (`internal/ingest/adaptors/csv`)
 
-- **Status:** Blocked by `PL-008`
 - **Phase:** 3 — Strict Data-In & Flexible, Lossless Data-Out
 - **Depends On:** `PL-008`
 
 ## Problem & Goal
 
-`docs/data-architecture.md` and `internal/domain/boundary_test.go` already reserve `internal/ingest/adaptors/csv` so institution CSV exports (checking, credit card, brokerage) can be imported directly without ad-hoc converter scripts. Data-in must remain **strict**: no heuristic column guessing, no silent row skipping, no `float64` parsing, and full participation in `Upcast -> Verify -> Stage -> Commit`.
-
-## Non-Negotiable Constraints
-
-- Follow `AGENTS.md`: `domain.Money` (`int64` cents) and `domain.Date` (`YYYY-MM-DD`) only; zero `float64`; silent `internal/`; zero `//nolint` or `t.Skip*`.
-- `internal/ingest/adaptors/csv` is already registered in `internal/domain/boundary_test.go` with allowed imports `internal/domain`, `internal/ingest/adaptors`, `internal/schema` (plus Go stdlib `encoding/csv`, `encoding/json`, etc.). Do not modify `boundary_test.go`.
+`docs/data-architecture.md` and `internal/domain/boundary_test.go:91-95` already reserve `internal/ingest/adaptors/csv` for CSV statement imports. Data-in must remain **strict**: declarative JSON mapping profiles (no heuristic column guessing), exact decimal/date parsing (zero `float64`), hard errors on malformed rows, and full execution through the existing `Upcast -> Verify -> Stage -> Commit` pipeline.
 
 ## Scope & Files
 
-- `internal/ingest/adaptors/csv/profile.go` (new: strict JSON `MappingProfile` loader with `DisallowUnknownFields`)
-- `internal/ingest/adaptors/csv/decoder.go` (new: implements `adaptors.Decoder`, produces `schema.RawEnvelope` v1)
-- `internal/ingest/adaptors/csv/decoder_test.go` (new)
-- `internal/ingest/adaptors/csv/fuzz_test.go` (new: `FuzzDecodeCSV`)
-- `internal/ingest/adaptors/csv/testdata/` (golden CSV + profile fixtures)
-- `internal/controller/controller.go` (support format selection `jsonv1` / `csv` with profile)
+- `internal/ingest/adaptors/csv/profile.go` (new: strict `MappingProfile` loader)
+- `internal/ingest/adaptors/csv/decoder.go` (new: implements `adaptors.Decoder`)
+- `internal/ingest/adaptors/csv/decoder_test.go`, `fuzz_test.go`, `testdata/` (new)
+- `internal/controller/controller.go` (format-aware `Verify`, `Diff`, `Stage`, `Import` while preserving existing `jsonv1` signatures)
 
-## Contracts & Implementation Details
+## Non-Negotiable Constraints
 
-1. **Declarative `MappingProfile` (strict JSON, no unknown fields)**
-   ```go
-   type MappingProfile struct {
-       Name        string             `json:"name"`
-       Account     AccountProfile     `json:"account"`      // institution, name, mask_last4, account_group, tax_bucket
-       DateLayout  string             `json:"date_layout"`  // allowlist: "YYYY-MM-DD", "MM/DD/YYYY", "YYYY/MM/DD"
-       Columns     ColumnMapping      `json:"columns"`      // posted_date, description, amount OR (debit + credit), optional running_balance, optional external_id
-       InvertSign  bool               `json:"invert_sign"`  // e.g. credit card CSVs where charges are positive
-       SkipRows    int                `json:"skip_rows"`    // optional leading metadata rows before header
-   }
-   ```
-   - Reject profiles that specify both `amount` and `debit`/`credit`, or neither.
-   - Reject unsupported `date_layout` values.
-
-2. **Strict CSV Decoding (`Decoder.Decode`)**
-   - Compute SHA-256 of raw CSV bytes for `RawArtifact` deduplication.
-   - Parse CSV with `encoding/csv` (`FieldsPerRecord = 0` so ragged rows are hard errors).
-   - Verify all configured header names exist and are unique (trimming optional UTF-8 BOM on first header).
-   - For every data row (reporting 1-based line number on any error):
-     - Parse date via exact allowlisted layout into `domain.Date`.
-     - Parse money string (strip optional `,` thousands separators and optional `$` prefix only if well-formed; reject >2 fractional digits, empty values, or scientific notation) directly into `domain.Money` (`int64` cents) — zero `float64`.
-     - If `debit`/`credit` mode: reject rows where both are non-empty or both are empty.
-     - Apply `InvertSign` cleanly on `int64` cents.
-   - Emit `schema.RawEnvelope` (`SourceFormat: "csv"`, `SchemaVersion: 1`, `PayloadType: schema.PayloadTypeStatement`, `Period` spanning min..max `posted_date`) so the pipeline runs full `Upcast -> Verify -> Stage -> Commit`.
-
-3. **Controller Support**
-   - Allow `Controller.VerifyWithFormat`, `DiffWithFormat`, `StageWithFormat`, `ImportWithFormat` (or format + decoder options) while keeping existing `Verify`/`Import` signatures backwards-compatible for `jsonv1`.
+- Follow `AGENTS.md`: exact `domain.Money` (`int64` cents) and `domain.Date` (`YYYY-MM-DD`) only; zero `float64`; silent `internal/`; zero `//nolint` or `t.Skip*`.
+- `internal/ingest/adaptors/csv` is already registered in `internal/domain/boundary_test.go` (allowed imports: `internal/domain`, `internal/ingest/adaptors`, `internal/schema`). Do not modify `boundary_test.go`.
 
 ## Out of Scope
 
-- Heuristic auto-detection of unknown CSV layouts.
+- Heuristic auto-detection of unknown CSV formats.
 - CLI flags (`--input-format csv --profile ...`) — covered in `PL-014`.
 
-## Acceptance Criteria
+## Acceptance Criteria: Strict CSV Ingestion Adapter
 
-- [ ] Valid CSV + profile flows end-to-end through `Verify -> Diff -> Stage -> Commit -> Rollback` identically to `jsonv1`.
-- [ ] Missing required headers, ragged rows, invalid dates, >2-decimal amounts, or ambiguous debit+credit rows return a hard error naming the 1-based row and column.
-- [ ] `FuzzDecodeCSV` runs cleanly with zero panics.
+### Drafted Criteria
 
-## Verification
+GIVEN a valid CSV file and a strict `MappingProfile` JSON specifying account metadata, `date_layout` (from allowlist `YYYY-MM-DD`, `MM/DD/YYYY`, `YYYY/MM/DD`), and `amount` column mapping
+WHEN `csv.Decoder.Decode` decodes the raw bytes
+THEN it returns a `schema.RawEnvelope` with `SourceFormat == "csv"`, `SchemaVersion == 1`, `PayloadType == "statement"`, SHA-256 of the raw CSV bytes, and exact `domain.Money` / `domain.Date` transactions
 
-```sh
-make check
-make test-fuzz
-make test-mutation
-```
+GIVEN a `MappingProfile` configured with `debit` and `credit` columns instead of a single `amount` column
+WHEN `csv.Decoder.Decode` decodes valid rows where each row populates exactly one of `debit` or `credit`
+THEN debit rows produce negative `domain.Money` and credit rows produce positive `domain.Money` (respecting `invert_sign` when set)
+
+GIVEN a decoded CSV `RawEnvelope`
+WHEN it is passed through `Controller` (`Diff`, `Stage`, `Import`, `Rollback`)
+THEN it executes the exact same `Upcast -> Verify -> Stage -> Commit -> Rollback` lifecycle, deduplication, and override-conflict checks as `jsonv1`
+
+### Suggested Edge Cases Not Yet Covered
+
+GIVEN a `MappingProfile` JSON containing an unknown field or configuring both `amount` and `debit`/`credit`
+WHEN the profile is loaded
+THEN loading fails with a typed validation error before reading any CSV rows
+- Why: prevents silent misconfiguration of data-in profiles.
+
+GIVEN a CSV file with a missing required header, ragged column count on row N, invalid date, or monetary value with more than 2 fractional digits
+WHEN `csv.Decoder.Decode` runs
+THEN decoding fails with a hard error citing the 1-based row number and column name and emits no partial payload
+- Why: data-in must never silently skip or truncate malformed rows.
+
+GIVEN a CSV row in `debit`/`credit` mode where both `debit` and `credit` are populated or both are empty
+WHEN `csv.Decoder.Decode` runs
+THEN decoding fails with a hard error citing the 1-based row number
+- Why: prevents ambiguous sign interpretation on financial transactions.
+
+GIVEN a CSV file exported by Excel with a leading UTF-8 BOM (`\xEF\xBB\xBF`) on the header row
+WHEN `csv.Decoder.Decode` matches the first configured column name
+THEN the BOM is stripped cleanly so the header matches without failing
+- Why: bank CSV exports frequently include a UTF-8 BOM.
+
+### Open Questions
+
+- Should `MappingProfile` also support an optional `currency_symbol` / negative-parentheses format like `($45.20)` in v1, or strictly require optional `$` + comma thousands separators + leading `-`?
+
+### Verification Oracle
+
+- **Raw source of truth:** `internal/ingest/adaptors/types.go`, `internal/ingest/adaptors/jsonv1/decoder.go`, `internal/domain/boundary_test.go:91-95`.
+- **External proof:** Golden CSV fixtures (bank checking, credit card with `invert_sign`, debit/credit split), `FuzzDecodeCSV` fuzz target, and end-to-end SQLite commit/rollback tests, plus `make check && make test-fuzz && make test-mutation`.

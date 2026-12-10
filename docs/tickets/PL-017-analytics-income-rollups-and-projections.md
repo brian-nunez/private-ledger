@@ -1,60 +1,66 @@
 # PL-017: Paycheck/FICA/OASDI Rollups & Exact-Integer Per-Account Projections
 
-- **Status:** Blocked by `PL-004`, `PL-007`
 - **Phase:** 5 — Pure Analytics, History & Projection Engine (`internal/analytics`)
 - **Depends On:** `PL-004`, `PL-007`
 
 ## Problem & Goal
 
-Implement pure Go rollups for the Income view (YTD Actual, Est. Full Year, explicit Federal / State / Social Security + OASDI wage-cap status / Medicare / Total FICA) and exact-integer multi-year per-account compounded projections driven by `account_rate_schedules`, plus expose analytics via `cmd/ledger analytics`.
-
-## Non-Negotiable Constraints
-
-- Follow `AGENTS.md`: **zero `float64`** (use `math/big` or exact scaled `int64` integer math with deterministic half-away-from-zero rounding); silent `internal/`; zero `//nolint` or `t.Skip*`.
+Implement pure Go rollups for the Income view (YTD Actual, Est. Full Year, explicit Federal / State / Social Security + OASDI wage-cap status / Medicare / Total FICA) and exact-integer multi-year per-account compounded projections driven by `account_rate_schedules`, plus expose all analytics via `cmd/ledger analytics`.
 
 ## Scope & Files
 
 - `internal/analytics/income.go` (new)
 - `internal/analytics/projections.go` (new)
-- `internal/analytics/income_test.go`, `internal/analytics/projections_test.go` (new)
-- `internal/controller/controller.go` (`GetIncomeSummary(ctx, year)`, `ComputeProjections(ctx, years)`)
-- `cmd/ledger/cmd_analytics.go` (new: `ledger analytics overview|cashflow|income|projections --format json|table`)
+- `internal/controller/controller.go` (`GetIncomeSummary`, `ComputeProjections`)
+- `cmd/ledger/cmd_analytics.go` (new: `ledger analytics overview|cashflow|income|projections`)
 
-## Contracts & Implementation Details
+## Non-Negotiable Constraints
 
-1. **Income Summary (`GetIncomeSummary(ctx, year int)`)**
-   - Rolls up `monthly_income_periods` directly (no ratio approximations):
-     - `YTDActual`: exact sum of months where `status == actual`.
-     - `EstFullYear`: exact sum of all 12 months (`actual` + `projected`).
-     - Fields: `PaycheckGross`, `BonusGross`, `PassiveGross`, `TotalGross`, `PreTax`, `FederalTax`, `StateTax`, `SocialSecurity`, `Medicare`, `TotalFICA` (`SocialSecurity + Medicare`), `TotalTaxes` (`Federal + State + TotalFICA`), `Net` (`max(0, TotalGross - PreTax - TotalTaxes)`), `EffectiveTaxRate` (`MicroPct`).
-     - `OASDICapStatus`: `WageCap`, `YTDTaxableWages`, `RemainingToCap`, `CapReached bool`, `CapHitMonth int` (0 if not reached).
-
-2. **Exact-Integer Per-Account Compounded Projections (`ComputeProjections(ctx, startYear, startMonth, years int)`)**
-   - Validate `years >= 1 && years <= 50`.
-   - For each non-archived account, step month-by-month for `years * 12` months:
-     - Look up `account_rate_schedules` for `(account.ID, y, m)`; fall back to `account.AnnualRate` and `account.MonthlyContrib`.
-     - Effective annual rate = `rate - account.Fee` (`MicroPct`).
-     - Compute monthly growth using exact integer arithmetic (`balance * effectiveAnnualMicroPct / (12 * 1_000_000)` with half-away-from-zero rounding via `math/big.Int` to prevent `int64` overflow on large balances/horizons).
-     - Add monthly contribution.
-   - Return per-account and portfolio totals by year: `{Year, Balance, CumulativeContributions, CumulativeGrowth}`.
-
-3. **CLI Exposure (`cmd/ledger/cmd_analytics.go`)**
-   - Add `ledger analytics overview|cashflow|income|projections --vault <path> [--year <YYYY>] [--years <N>] [--range <6|12|24|all>] [--format table|json]`.
+- Follow `AGENTS.md`: **zero `float64`** (use `math/big.Int` or scaled `int64` with deterministic half-away-from-zero rounding); silent `internal/`; zero `//nolint` or `t.Skip*`.
 
 ## Out of Scope
 
+- Tax-bracket simulation beyond the configured `IncomeBaseline` rates.
 - HTTP endpoints (`PL-018`) and UI charts (`PL-020`, `PL-021`).
 
-## Acceptance Criteria
+## Acceptance Criteria: Income Rollups & Exact-Integer Projections
 
-- [ ] Income rollups match exact sums of `monthly_income_periods` down to the cent, with explicit `TotalFICA` and `OASDICapStatus`.
-- [ ] Per-account projections honor per-month `account_rate_schedules` overrides and account fees with zero `float64` and zero overflow on 50-year horizons.
-- [ ] `ledger analytics ... --format json` outputs valid JSON for all 4 subcommands.
+### Drafted Criteria
 
-## Verification
+GIVEN 12 rows in `monthly_income_periods` for `year` containing both `actual` and `projected` months
+WHEN `Controller.GetIncomeSummary(ctx, year)` is called
+THEN `YTDActual` equals the exact cent sum of all `actual` months and `EstFullYear` equals the exact cent sum of all 12 months with explicit `PaycheckGross`, `BonusGross`, `PassiveGross`, `PreTax`, `FederalTax`, `StateTax`, `SocialSecurity`, `Medicare`, `TotalFICA`, `TotalTaxes`, `Net`, and `EffectiveTaxRate`
 
-```sh
-make check
-make test-fuzz
-make test-mutation
-```
+GIVEN an `IncomeBaseline` for `year` with `SSWageCap > 0` and monthly income periods whose cumulative gross reaches `SSWageCap` in month `M`
+WHEN `Controller.GetIncomeSummary(ctx, year)` is called
+THEN `OASDICapStatus` reports `CapReached == true`, `CapHitMonth == M`, `WageCap`, `YTDTaxableWages`, and `RemainingToCap == 0`
+
+GIVEN active accounts with balances, `annual_rate_micro_pct`, `fee_micro_pct`, `monthly_contrib_cents`, and optional per-month overrides in `account_rate_schedules`
+WHEN `Controller.ComputeProjections(ctx, startYear, startMonth, years)` is called for `years` in `1..50`
+THEN each month's balance compounds using `(monthlyOverrideRate or annualRate) - fee` in exact integer math (`math/big.Int`) plus `monthlyContrib`, returning per-account and portfolio totals for each year
+
+GIVEN a vault with analytics data
+WHEN `ledger analytics overview|cashflow|income|projections --vault <path> --format json` is invoked
+THEN each subcommand exits `0` and writes a valid JSON envelope containing the corresponding analytics payload
+
+### Suggested Edge Cases Not Yet Covered
+
+GIVEN `ComputeProjections` called with `years < 1` or `years > 50` or `startMonth` outside `1..12`
+WHEN `Controller.ComputeProjections` runs
+THEN the call fails with a typed validation error
+- Why: bounds projection horizons to prevent accidental DoS or invalid dates.
+
+GIVEN a large starting balance (e.g., `$100,000,000.00`) projected over `50` years at `12.00%`
+WHEN `ComputeProjections` runs
+THEN intermediate multiplication uses `math/big.Int` so no `int64` overflow occurs
+- Why: prevents silent integer wrap-around on long-horizon compounding.
+
+GIVEN a year with zero rows in `monthly_income_periods` and no `income_baselines` row
+WHEN `Controller.GetIncomeSummary(ctx, year)` is called
+THEN it returns zero-valued totals, `EffectiveTaxRate == 0`, and `OASDICapStatus.CapReached == false` without error or divide-by-zero
+- Why: handles unconfigured years cleanly for both CLI and UI.
+
+### Verification Oracle
+
+- **Raw source of truth:** `internal/storage/sqlitevault/migrations/0001_initial.sql:40-47,130-159`, `docs/product-overview.md:41-47`.
+- **External proof:** Exact-cent unit tests comparing integer compounding against an independent `math/big.Rat` reference calculation, CLI JSON output tests, plus `make check && make test-fuzz && make test-mutation`.

@@ -1,57 +1,60 @@
 # PL-020: Overview Dashboard & Dedicated Income Page
 
-- **Status:** Blocked by `PL-019`
 - **Phase:** 6 — Local HTTP API & Warm Editorial UI (Near End)
 - **Depends On:** `PL-019`
 
 ## Problem & Goal
 
-Build the two primary read-and-exploration views of PrivateLedger—the **Overview** dashboard and the dedicated paycheck-driven **Income** page—backed 100% by `/api/v1/analytics/*`, `/api/v1/accounts`, `/api/v1/transactions`, and `/api/v1/pay-stubs`.
-
-Reference `docs/product-overview.md` and `spike/ux-prototype` for desired capabilities and layout feel, while keeping all calculations strictly in the Go backend.
-
-## Non-Negotiable Constraints
-
-- Zero authoritative financial math in frontend JS/TS; consume exact formatted/integer values from `/api/v1/*`.
-- Every monetary figure, chart axis, and hover tooltip must honor global Privacy Mode (`Hide Amounts`).
+Implement the **Overview** dashboard and dedicated paycheck-driven **Income** page backed 100% by `/api/v1/analytics/*`, `/api/v1/accounts`, `/api/v1/transactions`, and `/api/v1/pay-stubs`, delivering the analytical visibility demonstrated in `docs/product-overview.md` and `spike/ux-prototype` without duplicating math in the browser.
 
 ## Scope & Files
 
 - `web/src/pages/Overview.*`
 - `web/src/pages/Income.*`
-- `web/src/components/charts/*` (Net Worth line chart, Asset Mix donut, Performance `%` chart, Contributions vs. Market Growth area chart, Cash Flow bar chart)
+- `web/src/components/charts/*`
 
-## Contracts & Implementation Details
+## Non-Negotiable Constraints
 
-1. **Overview Page**
-   - Top-left **Net Worth** hero + top-right 3-stat KPI strip (`Cash`, `Brokerage`, `Retirement & HSA`).
-   - 3-column analytical row: **Net Worth History** (`6M / 1Y / 2Y / All` range selector), **Asset Mix** donut, and **Summary** card.
-   - Multi-account portfolio & cash analytics row:
-     - **Managed vs. Self-Directed Returns (`%`)**
-     - **Contributions vs. Market Growth**
-     - **Tax Buckets** (`Taxable`, `Tax-Deferred`, `Tax-Free`)
-     - **Annual Contribution Caps** (`401(k)`, `Roth IRA`, `HSA` progress bars)
-     - **Cash & Yield Split** (weighted APY, monthly interest estimate, runway months)
-     - **Monthly Cash Flow & Savings Rate**
-     - **Spending Trends** (bucket breakdown with drift `%`; clicking a bucket filters transactions)
-   - **Accounts Grid & Activity Table:** Chase-style account cards (masked last-4, balance, APY/return, statement metadata); clicking an account filters the tabular Account Activity table (with running balances, flow-type/bucket badges, and manual-override indicators).
-
-2. **Dedicated Income Page**
-   - Driven by `/api/v1/analytics/income` and `/api/v1/pay-stubs`.
-   - **YTD Actual**, **Est. Full Year**, and **Selected Paycheck** summary cards.
-   - Explicit **Pre-Tax**, **Federal**, **State**, **Social Security (OASDI + wage cap progress bar)**, **Medicare**, and **Total FICA** breakdown.
-   - Paycheck selector list (clicking a paycheck updates the Selected Paycheck panel) and 12-month schedule overview (`Actual` vs `Projected` badges).
+- Zero authoritative financial math in JS/TS; consume exact backend values from `/api/v1/*`.
+- Every monetary value, chart axis label, and hover tooltip must honor global Privacy Mode (`Hide Amounts`).
 
 ## Out of Scope
 
-- Inline editing, taxonomy/rule editors, and import modal — covered in `PL-021`.
+- Inline editing, taxonomy/rule editors, and import modal (`PL-021`).
 
-## Acceptance Criteria
+## Acceptance Criteria: Overview Dashboard & Dedicated Income Page
 
-- [ ] All Overview and Income visualizations render accurately from live `/api/v1/*` data with zero hardcoded mock arrays.
-- [ ] Privacy Mode (`Hide Amounts`) masks all dollar amounts across KPIs, cards, tables, SVG axes, and hover tooltips while preserving `%` metrics.
-- [ ] Empty vault renders clean empty states with zero `NaN` or runtime errors.
+### Drafted Criteria
 
-## Verification
+GIVEN a populated vault served by `ledger serve`
+WHEN the user opens the `Overview` page
+THEN the page renders the Net Worth hero, 3-stat KPI strip (`Cash`, `Brokerage`, `Retirement & HSA`), Net Worth History chart (`6M / 1Y / 2Y / All`), Asset Mix donut, Managed vs. Self-Directed Returns (`%`), Contributions vs. Market Growth, Tax Buckets, Annual Contribution Caps, Cash & Yield Split, Monthly Cash Flow & Savings Rate, Spending Trends, and Account cards—all populated from `/api/v1/*`
 
-- Frontend tests + live end-to-end verification against `ledger serve` with a seeded SQLite vault.
+GIVEN the user clicks an Account card or a Spending Trends bucket on `Overview`
+WHEN the filter selection activates
+THEN the Account Activity table requests and displays only transactions matching that account or bucket (showing posted date, description, flow type, bucket, amount, running balance, and override badge)
+
+GIVEN the user opens the `Income` page for a year with pay stubs and monthly income periods
+WHEN the page loads from `/api/v1/analytics/income` and `/api/v1/pay-stubs`
+THEN it displays **YTD Actual**, **Est. Full Year**, and **Selected Paycheck** panels with explicit **Pre-Tax**, **Federal**, **State**, **Social Security (OASDI + wage-cap progress)**, **Medicare**, and **Total FICA** values
+
+GIVEN the user selects a different pay stub in the `Income` paycheck list
+WHEN the selection changes
+THEN the Selected Paycheck breakdown updates to display that pay stub's exact gross, withholdings, and net figures
+
+### Suggested Edge Cases Not Yet Covered
+
+GIVEN Privacy Mode (`Hide Amounts`) is enabled on `Overview` or `Income`
+WHEN the user hovers over any chart data point (Net Worth, Asset Mix, Contributions vs. Growth, Cash Flow)
+THEN chart y-axes and hover tooltips show relative `%` values and masked amounts (`•••••`) with zero dollar figures exposed
+- Why: prevents Privacy Mode leaks inside SVG axes and dynamic tooltips.
+
+GIVEN a freshly initialized empty vault with zero accounts, zero transactions, and zero pay stubs
+WHEN the user visits `Overview` and `Income`
+THEN both pages render explicit empty states with zero `NaN`, `Infinity`, or uncaught console errors
+- Why: ensures first-run usability before any statement is imported.
+
+### Verification Oracle
+
+- **Raw source of truth:** `docs/product-overview.md:36-44`, `spike/ux-prototype:prototype/index.html`, `internal/httpapi/`.
+- **External proof:** Frontend unit/component tests + live browser verification against `ledger serve` with both an empty vault and a seeded multi-account vault.

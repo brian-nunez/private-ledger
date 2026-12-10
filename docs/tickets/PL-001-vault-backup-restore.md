@@ -1,71 +1,81 @@
 # PL-001: Atomic Online Vault Backup (`VACUUM INTO`) & Verified Restore
 
-- **Status:** Ready
 - **Phase:** 1 — Vault Durability, Backup & Zero-Data-Loss Integrity
-- **Depends On:** None (ready on `main`)
+- **Depends On:** None
 
 ## Problem & Goal
 
-Pre-migration backups currently only run automatically during schema migration when `WithBackupDir` is configured, and `cmd/ledger` does not wire `WithBackupDir`. Copying a live WAL-mode SQLite file directly risks torn reads or missing `-wal` frames.
+Pre-migration backups in `internal/storage/sqlitevault/migrations.go` only run automatically during schema migration when `WithBackupDir` is configured, and `cmd/ledger` does not wire `WithBackupDir`. Copying a live WAL-mode SQLite file directly risks torn reads or missing `-wal` frames.
 
-Implement an explicit, transactionally consistent online backup (`VACUUM INTO`) and a verified, reversible restore path so vault data can never be lost or silently corrupted.
-
-## Non-Negotiable Constraints
-
-- Follow `AGENTS.md`: no `float64` for money/rates, no `time.Time` for calendar dates, silent `internal/` packages (no stdout/stderr/os.Exit/panic), raw SQL only (`modernc.org/sqlite` sole direct dep), zero `//nolint` or `t.Skip*`.
-- Do not modify `internal/storage/sqlitevault/migrations/0001_initial.sql` or protected guardrail files.
+Add an explicit, transactionally consistent online backup (`VACUUM INTO`) and a verified, reversible restore path in `internal/storage/sqlitevault` and `internal/controller`.
 
 ## Scope & Files
 
 - `internal/storage/sqlitevault/backup.go` (new)
-- `internal/storage/sqlitevault/vault.go` (wire `BackupTo` and `Restore` methods/functions)
-- `internal/storage/sqlitevault/backup_test.go` (new)
-- `internal/controller/controller.go` (expose `Backup(ctx, destPath)` and default `backupDir` to `<vault-dir>/.backups` for file-backed vaults when unset)
-- `internal/controller/controller_test.go`
+- `internal/storage/sqlitevault/vault.go` (`BackupTo`, `Restore`)
+- `internal/controller/controller.go` (`Backup`, default sibling `.backups` dir for file-backed vaults)
 
-## Contracts & Implementation Details
+## Non-Negotiable Constraints
 
-1. **`Vault.BackupTo(ctx context.Context, destPath string) (BackupResult, error)`**
-   - Reject `:memory:` target or empty `destPath` with `ErrInvalidConfig`.
-   - Reject overwriting an existing file at `destPath` with a new sentinel error `ErrDestinationExists` so backups are never silently clobbered.
-   - Ensure parent directory of `destPath` exists (`0o750`).
-   - Execute `VACUUM INTO ?` against the open SQLite connection, capturing all committed WAL frames into a clean, self-contained single-file SQLite database.
-   - Immediately open `destPath` read-only and verify:
-     - `PRAGMA integrity_check` returns `"ok"`.
-     - `PRAGMA foreign_key_check` returns 0 rows.
-   - Compute SHA-256 checksum, file byte size, and current schema version from `schema_migrations`, returning `BackupResult{Path, SHA256, SizeBytes, SchemaVersion}`.
-   - If verification fails, remove the invalid output file and return the error.
-
-2. **`sqlitevault.Restore(ctx context.Context, backupPath, targetPath, preRestoreBackupDir string) (RestoreResult, error)`**
-   - Reject empty paths or `:memory:` targets with `ErrInvalidConfig`.
-   - Validate `backupPath` first (readable SQLite file, `PRAGMA integrity_check == "ok"`, `PRAGMA foreign_key_check` empty, `schema_migrations` version not ahead of binary).
-   - If `targetPath` already exists, create a timestamped safety copy of `targetPath` in `preRestoreBackupDir` (defaulting to `filepath.Join(filepath.Dir(targetPath), ".backups")`) before replacing it.
-   - Copy verified backup to a sibling temp file, `Sync()`, close, and atomically `os.Rename` over `targetPath`.
-   - Remove stale `targetPath + "-wal"` and `targetPath + "-shm"` sidecar files if present (ignore `os.ErrNotExist`).
-   - Return `RestoreResult{RestoredPath, BackupSHA256, PreRestoreBackupPath}`.
-
-3. **`Controller` defaults (`internal/controller/controller.go`)**
-   - When `vaultPath` is file-backed (not `:memory:`) and `backupDir` is empty, default `backupDir` to `filepath.Join(filepath.Dir(vaultPath), ".backups")`.
-   - Expose `Controller.Backup(ctx context.Context, destPath string) (sqlitevault.BackupResult, error)`.
+- Follow `AGENTS.md`: silent `internal/` packages, raw SQL only (`modernc.org/sqlite` sole direct dependency), zero `//nolint` or `t.Skip*`.
+- Never edit `internal/storage/sqlitevault/migrations/0001_initial.sql` or protected guardrail paths.
 
 ## Out of Scope
 
-- CLI subcommands (`backup`, `restore`) — covered in `PL-014`.
-- Deep `raw_artifacts` SHA-256 verification — covered in `PL-002`.
+- CLI `backup` / `restore` subcommands (`PL-014`).
+- Deep `raw_artifacts` SHA-256 verification (`PL-002`).
 
-## Acceptance Criteria
+## Acceptance Criteria: Atomic Online Vault Backup (`VACUUM INTO`) & Verified Restore
 
-- [ ] Backing up a live WAL-mode vault with active WAL writes captures 100% of committed rows with no `-wal`/`-shm` dependency.
-- [ ] Backing up to an existing destination fails with `ErrDestinationExists` without modifying the existing file.
-- [ ] Restoring a corrupt, truncated, or schema-ahead file fails with a typed error and leaves the live target vault untouched.
-- [ ] Restoring over an existing vault creates a pre-restore safety backup and cleans stale `-wal`/`-shm` sidecars.
-- [ ] File-backed `Controller` defaults `backupDir` to `<vault-dir>/.backups` when not explicitly set.
+### Drafted Criteria
 
-## Verification
+GIVEN an open file-backed SQLite vault in WAL mode with committed rows present in the WAL file
+WHEN `Vault.BackupTo(ctx, destPath)` is called with a non-existent destination file path
+THEN a standalone SQLite database file is written at `destPath` containing all committed rows without requiring `-wal` or `-shm` sidecar files
 
-Run and pass all checks:
-```sh
-make check
-make test-fuzz
-make test-mutation
-```
+GIVEN a backup file just produced by `Vault.BackupTo`
+WHEN `BackupTo` completes its post-backup verification
+THEN the returned `BackupResult` contains the backup path, SHA-256 hex digest of the written file, byte size, and current `schema_migrations` version
+
+GIVEN a verified backup file and a target vault path where a live vault already exists
+WHEN `sqlitevault.Restore(ctx, backupPath, targetPath, preRestoreBackupDir)` is called
+THEN a timestamped safety copy of the prior live vault is written to `preRestoreBackupDir` before `targetPath` is replaced
+
+GIVEN a verified backup file and a target vault path with stale `-wal` and `-shm` sidecar files
+WHEN `sqlitevault.Restore` replaces `targetPath`
+THEN the replaced vault opens cleanly with the restored rows and no stale `-wal` or `-shm` files from the prior database remain
+
+GIVEN a `controller.Builder` configured with a file-backed `vaultPath` and no explicit `WithBackupDir`
+WHEN `Build(ctx)` opens the vault
+THEN `backupDir` defaults to `<vault-dir>/.backups`
+
+### Suggested Edge Cases Not Yet Covered
+
+GIVEN a file already exists at `destPath`
+WHEN `Vault.BackupTo(ctx, destPath)` is called
+THEN the call fails with `sqlitevault.ErrDestinationExists` and the existing file at `destPath` is byte-for-byte unchanged
+- Why: prevents an automated backup call from silently overwriting an earlier backup.
+
+GIVEN a truncated or byte-corrupted file at `backupPath`
+WHEN `sqlitevault.Restore` is called targeting an existing vault
+THEN the call fails with an integrity error and the existing live vault at `targetPath` is untouched
+- Why: guarantees a bad backup can never destroy the live vault.
+
+GIVEN a backup file whose `schema_migrations` version is higher than the current binary's embedded migrations
+WHEN `sqlitevault.Restore` is called
+THEN the call fails with `sqlitevault.ErrSchemaVersionAhead` and leaves `targetPath` untouched
+- Why: prevents restoring a future-version vault that the current binary cannot safely read or migrate.
+
+GIVEN an in-memory vault (`:memory:`) or an empty `destPath`
+WHEN `Vault.BackupTo` is called
+THEN the call fails with `sqlitevault.ErrInvalidConfig`
+- Why: `:memory:` paths and empty paths cannot represent a durable backup destination.
+
+### Open Questions
+
+- Should `Vault.BackupTo` enforce a backup retention policy (e.g., max count or age in `.backups`), or leave pruning as an explicit future operation?
+
+### Verification Oracle
+
+- **Raw source of truth:** `internal/storage/sqlitevault/vault.go`, `internal/storage/sqlitevault/migrations.go`, `internal/controller/controller.go:119-133`, `docs/adr/0001-data-layer-and-storage.md`.
+- **External proof:** Real SQLite file tests writing WAL-mode rows without manual checkpointing, running `VACUUM INTO`, opening the backup in an independent `sql.DB` handle to run `PRAGMA integrity_check` and `PRAGMA foreign_key_check`, plus `make check && make test-fuzz && make test-mutation`.

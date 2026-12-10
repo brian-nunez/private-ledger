@@ -1,66 +1,66 @@
 # PL-013: Machine-Readable CLI (`--format json|table`), Structured Errors & Query Filters
 
-- **Status:** Blocked by `PL-012`
 - **Phase:** 4 — Agent-First CLI (`cmd/ledger`)
 - **Depends On:** `PL-012`
 
 ## Problem & Goal
 
-Agents will operate PrivateLedger primarily through `cmd/ledger`. Currently `cmd/ledger` only emits tabwriter human text, returns only exit code `1` for all failures, and has no query filtering flags on `transactions`.
+Agents will operate PrivateLedger primarily through `cmd/ledger`. Currently `cmd/ledger` emits only human tabwriter text, uses exit code `1` for every error, and has no filtering flags on `transactions`.
 
-Upgrade `cmd/ledger` to be agent-first with `--format json|table`, structured JSON error envelopes, deterministic exit codes, and full transaction query filters—while keeping `cmd/ledger` a thin adapter with zero business logic.
-
-## Non-Negotiable Constraints
-
-- Follow `AGENTS.md`: `cmd/ledger` parses `os.Args` without the stdlib `flag` package, writes only to explicit `io.Writer`s, contains zero business logic, and has zero `//nolint` or `t.Skip*`.
+Add global `--format json|table`, structured JSON error envelopes, deterministic exit codes, and full query filter flags on `ledger transactions` while keeping `cmd/ledger` a thin adapter.
 
 ## Scope & Files
 
-- `cmd/ledger/output.go` (new: unified JSON envelope + error code mapper + exit code resolver)
-- `cmd/ledger/args.go` (support global `--format table|json` and transaction filter flags)
-- `cmd/ledger/commands.go`
-- `cmd/ledger/main.go`
+- `cmd/ledger/output.go` (new: JSON envelope, error-code mapper, exit-code resolver)
+- `cmd/ledger/args.go`, `cmd/ledger/commands.go`, `cmd/ledger/main.go`
 - `cmd/ledger/main_test.go`, `cmd/ledger/cli_coverage_test.go`
 
-## Contracts & Implementation Details
+## Non-Negotiable Constraints
 
-1. **Global `--format table|json` Flag**
-   - Default: `table` (preserves current human-readable output).
-   - Reject invalid format values with exit code `2`.
-
-2. **JSON Response Envelope (`--format json`)**
-   - On success (`stdout`):
-     ```json
-     {"ok": true, "command": "transactions", "data": ...}
-     ```
-   - On failure (`stdout` when `--format json`, so agents parse a single stream cleanly):
-     ```json
-     {"ok": false, "command": "import", "error": {"code": "verification_failed", "message": "...", "details": ...}}
-     ```
-   - Map `domain.Err*` sentinels via `errors.Is` to stable machine codes:
-     - `usage_error` (exit `2`)
-     - `verification_failed` / `integrity_failed` (exit `3`)
-     - `duplicate_artifact` / `manual_override_conflict` / `invalid_transition` (exit `4`)
-     - `not_found` (exit `5`)
-     - `internal_error` (exit `1`)
-
-3. **Transaction Query Filters on `ledger transactions`**
-   - `--account <id>`, `--batch <id>`, `--from <YYYY-MM-DD>`, `--to <YYYY-MM-DD>`, `--bucket <id>`, `--flow-type <id>`, `--overridden-only`, `--search <text>`.
+- Follow `AGENTS.md`: parse `os.Args` without the stdlib `flag` package, write only to explicit `io.Writer`s, keep business logic in `internal/controller`, zero `//nolint` or `t.Skip*`.
 
 ## Out of Scope
 
 - Adding new subcommands (`backup`, `check`, `diff`, `export`, etc.) — covered in `PL-014`.
 
-## Acceptance Criteria
+## Acceptance Criteria: Machine-Readable CLI Output & Query Filters
 
-- [ ] All 6 existing commands (`verify`, `import`, `batches`, `transactions`, `edit`, `rollback`) support `--format json` and emit valid JSON on both success and failure.
-- [ ] Exit codes (`0`, `1`, `2`, `3`, `4`, `5`) are deterministic and tested for every error class.
-- [ ] `ledger transactions` filters correctly across all new flags in both `table` and `json` modes.
+### Drafted Criteria
 
-## Verification
+GIVEN any existing `ledger` command (`verify`, `import`, `batches`, `transactions`, `edit`, `rollback`) invoked with `--format json` on valid input
+WHEN the command completes
+THEN `stdout` contains a single valid JSON object `{"ok": true, "command": "<cmd>", "data": ...}`, `stderr` is empty, and the exit code is `0`
 
-```sh
-make check
-make test-fuzz
-make test-mutation
-```
+GIVEN any existing `ledger` command invoked with `--format json` that fails with a domain or usage error
+WHEN the command completes
+THEN `stdout` contains a single valid JSON object `{"ok": false, "command": "<cmd>", "error": {"code": "<stable_code>", "message": "..."}}`
+
+GIVEN a `ledger` command that fails with a specific error category
+WHEN `run(...)` maps the error to an exit code
+THEN usage/argument errors exit `2`, verification/integrity errors exit `3`, duplicate/override/transition conflicts exit `4`, not-found errors exit `5`, and other runtime errors exit `1`
+
+GIVEN a vault with transactions across accounts, batches, dates, buckets, flow types, and overrides
+WHEN `ledger transactions --vault <path>` is invoked with any combination of `--account`, `--batch`, `--from`, `--to`, `--bucket`, `--flow-type`, `--overridden-only`, and `--search`
+THEN only matching transactions are printed in the requested format (`table` or `json`)
+
+### Suggested Edge Cases Not Yet Covered
+
+GIVEN an invalid `--format` value (e.g., `--format xml`)
+WHEN any command is invoked
+THEN the command exits with code `2` and reports the invalid format
+- Why: fails fast on typos instead of silently falling back to `table`.
+
+GIVEN `--from` or `--to` passed with a non-`YYYY-MM-DD` date string
+WHEN `ledger transactions` is invoked
+THEN the command exits with code `2` without opening or mutating the vault
+- Why: rejects malformed date filters deterministically at argument parsing.
+
+GIVEN a command invoked without `--format`
+WHEN it runs
+THEN it defaults to `table` mode, preserving existing human-readable output behavior
+- Why: keeps backwards compatibility for manual terminal use.
+
+### Verification Oracle
+
+- **Raw source of truth:** `cmd/ledger/main.go`, `cmd/ledger/args.go`, `cmd/ledger/commands.go`, `internal/domain/errors.go`.
+- **External proof:** CLI unit and fuzz tests invoking `run(...)` across every command and error sentinel, decoding `stdout` via `encoding/json` and asserting exact exit codes, plus `make check && make test-fuzz && make test-mutation`.

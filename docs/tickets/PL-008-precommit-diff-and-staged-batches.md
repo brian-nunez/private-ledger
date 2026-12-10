@@ -1,60 +1,76 @@
 # PL-008: Pre-Commit `diff` Engine & Staged-Batch Inspect / Reject Workflows
 
-- **Status:** Blocked by `PL-003`
 - **Phase:** 3 — Strict Data-In & Flexible, Lossless Data-Out
 - **Depends On:** `PL-003`
 
 ## Problem & Goal
 
-`docs/data-architecture.md` and `AGENTS.md` specify a `diff` workflow and explicit `Staged | Verified -> Rejected` handling so users and agents can inspect the exact effect of an import (accounts to create, balance before/after/delta, records to add, duplicates, override conflicts, warnings, errors) before committing.
+`docs/data-architecture.md` and `AGENTS.md` specify a `diff` workflow and explicit `Staged | Verified -> Rejected` handling so users and agents can inspect the exact impact of an import (accounts to create, balance before/after/delta, records to add, duplicates, override conflicts, warnings, errors) before committing.
 
-Currently `Controller` only exposes `Verify` (dry-run report without balance deltas) and one-shot `Import` (stage + verify + commit immediately).
-
-## Non-Negotiable Constraints
-
-- Follow `AGENTS.md`: silent `internal/`, no `float64` money/rates, raw SQL only, zero `//nolint` or `t.Skip*`.
-- `Diff` must be strictly read-only (zero writes to SQLite).
+Add a read-only `diff` engine in `internal/verify` and expose two-step `Stage` / `CommitBatch` / `RejectBatch` / `GetBatch` operations on `internal/ingest` and `internal/controller`.
 
 ## Scope & Files
 
 - `internal/verify/diff.go` (new)
-- `internal/verify/diff_test.go` (new)
-- `internal/ingest/pipeline.go` (add `Diff`, `RejectBatch`, `GetBatchDetail`)
-- `internal/ingest/ingest_test.go`
-- `internal/controller/controller.go` (expose `Diff`, `Stage`, `CommitBatch`, `RejectBatch`, `GetBatch`)
-- `internal/controller/controller_test.go`
+- `internal/ingest/pipeline.go` (`Diff`, `RejectBatch`, `GetBatchDetail`)
+- `internal/controller/controller.go` (`Diff`, `Stage`, `CommitBatch`, `RejectBatch`, `GetBatch`)
 
-## Contracts & Implementation Details
+## Non-Negotiable Constraints
 
-1. **`verify.BuildDiff(ctx, payload, report, reader) (*DiffSummary, error)`**
-   - Returns structured `DiffSummary`:
-     - `PayloadType schema.PayloadType`
-     - `AccountChanges []AccountBalanceDiff`: `{AccountID, Institution, Name, MaskLast4, IsNew bool, BeforeBalance *domain.Money, AfterBalance domain.Money, Delta domain.Money}`
-     - `NewTransactions int`, `NewPayStubs int`, `Duplicates int`, `Conflicts int`, `Warnings int`, `Errors int`
-     - `CanCommit bool` (`len(report.Errors) == 0`)
-     - `Report *verify.Report`
-
-2. **Two-Step Staged Workflow (`internal/ingest` & `internal/controller`)**
-   - `Controller.Diff(ctx, format string, raw []byte, filename string) (*ingest.DiffResult, error)` — runs `Decode -> Upcast -> Verify -> BuildDiff` without mutating storage.
-   - `Controller.Stage(ctx, format string, raw []byte, filename string) (*ingest.StageResult, error)` — persists `raw_artifacts` + `import_batches` (`staged` -> `verified` or `rejected` if verification fails) without modifying canonical ledger tables.
-   - `Controller.CommitBatch(ctx, batchID string) (*ImportResult, error)` — commits an already `verified` batch atomically and notifies `AuditObserver`s.
-   - `Controller.RejectBatch(ctx, batchID, reason string) (domain.ImportBatch, error)` — transitions `staged | verified -> rejected` via batch state machine, records audit event (`entity_type = "import_batch"`), and preserves `raw_artifacts` for provenance. Rejects illegal transitions (`committed`, `rolled_back`, `rejected`) with `domain.ErrInvalidTransition`.
-   - `Controller.GetBatch(ctx, batchID string) (domain.ImportBatch, error)`.
+- Follow `AGENTS.md`: silent `internal/`, exact `domain.Money`, raw SQL only, zero `//nolint` or `t.Skip*`.
+- `Diff` must be strictly read-only (zero writes to SQLite).
 
 ## Out of Scope
 
-- CLI wiring (`diff`, `stage`, `commit`, `reject`) — covered in `PL-014`.
+- CLI subcommands (`diff`, `stage`, `commit`, `reject`) — covered in `PL-014`.
 
-## Acceptance Criteria
+## Acceptance Criteria: Pre-Commit `diff` Engine & Staged-Batch Workflows
 
-- [ ] `Diff` performs zero database writes and accurately computes `BeforeBalance`, `AfterBalance`, and `Delta` for both `statement` and `account_snapshot` payloads.
-- [ ] `Stage` followed by `CommitBatch` yields identical canonical ledger state to one-shot `Import`.
-- [ ] `RejectBatch` transitions `staged` and `verified` batches to `rejected`, leaves `raw_artifacts` intact, and fails with `domain.ErrInvalidTransition` on `committed` or `rolled_back` batches.
+### Drafted Criteria
 
-## Verification
+GIVEN a valid `statement` or `account_snapshot` payload referencing an existing account with known `current_balance_cents`
+WHEN `Controller.Diff(ctx, format, raw, filename)` is called
+THEN the returned `DiffSummary` includes that account's exact `BeforeBalance`, `AfterBalance`, and `Delta` without writing any rows to SQLite
 
-```sh
-make check
-make test-fuzz
-make test-mutation
-```
+GIVEN a valid import payload referencing an account key that does not yet exist in `accounts`
+WHEN `Controller.Diff(ctx, format, raw, filename)` is called
+THEN the corresponding `AccountBalanceDiff` has `IsNew == true` and `BeforeBalance == nil`
+
+GIVEN a valid import file with zero blocking verification errors
+WHEN `Controller.Stage(ctx, format, raw, filename)` is called
+THEN `raw_artifacts` and `import_batches` (in state `verified`) are persisted while `accounts`, `statements`, `transactions`, and `pay_stubs` remain unchanged
+
+GIVEN a batch in state `verified`
+WHEN `Controller.CommitBatch(ctx, batchID)` is called
+THEN the batch transitions atomically to `committed`, records are applied to canonical tables, and `AuditObserver`s receive all emitted events
+
+GIVEN a batch in state `staged` or `verified`
+WHEN `Controller.RejectBatch(ctx, batchID, reason)` is called
+THEN the batch transitions to `rejected`, an `audit_events` row (`entity_type = 'import_batch'`) is recorded, and the linked `raw_artifacts` row remains preserved
+
+### Suggested Edge Cases Not Yet Covered
+
+GIVEN an import payload containing a blocking verification error (e.g., statement balance mismatch)
+WHEN `Controller.Diff` is called
+THEN `DiffSummary.CanCommit` is `false` and `DiffSummary.Errors` lists the blocking error count alongside `Report.Errors`
+- Why: lets callers and UIs gate commit buttons deterministically on `CanCommit`.
+
+GIVEN a batch already in state `committed` or `rolled_back`
+WHEN `Controller.RejectBatch(ctx, batchID, reason)` is called
+THEN the call fails with `domain.ErrInvalidTransition` and leaves the batch state unchanged
+- Why: enforces the batch lifecycle state machine in `docs/data-architecture.md:76-86`.
+
+GIVEN a batch in state `rejected`
+WHEN `Controller.CommitBatch(ctx, batchID)` is called
+THEN the call fails with `domain.ErrInvalidTransition` and writes zero canonical records
+- Why: prevents committing a batch that failed verification or was explicitly rejected.
+
+GIVEN a non-existent `batchID`
+WHEN `Controller.CommitBatch`, `Controller.RejectBatch`, or `Controller.GetBatch` is called
+THEN the call fails with `domain.ErrNotFound`
+- Why: avoids masking missing batch IDs as state-transition errors.
+
+### Verification Oracle
+
+- **Raw source of truth:** `docs/data-architecture.md:52-86`, `internal/ingest/pipeline.go`, `internal/ingest/batch.go`, `internal/verify/evaluate.go`.
+- **External proof:** Integration tests comparing `Stage -> CommitBatch` canonical SQLite state against one-shot `Import`, verifying zero DB writes during `Diff`, and testing every invalid state transition, plus `make check && make test-fuzz && make test-mutation`.

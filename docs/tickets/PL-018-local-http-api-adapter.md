@@ -1,62 +1,68 @@
 # PL-018: Local-Only HTTP API Adapter (`internal/httpapi` + `ledger serve`)
 
-- **Status:** Blocked by `PL-014`, `PL-015`, `PL-016`, `PL-017`
 - **Phase:** 6 — Local HTTP API & Warm Editorial UI (Near End)
 - **Depends On:** `PL-014`, `PL-015`, `PL-016`, `PL-017`
 
 ## Problem & Goal
 
-Expose `internal/controller` and `internal/analytics` over a thin, local-only HTTP JSON API (`ledger serve`) using Go's stdlib `net/http` (zero new third-party dependencies) so the Web UI (and any future mobile/local client) consumes the exact same verified Go core.
-
-## Non-Negotiable Constraints
-
-- Follow `AGENTS.md`: **zero new direct Go dependencies** (stdlib `net/http` Go 1.22+ pattern routing only), zero `float64` money/rates in DTOs, silent `internal/httpapi` (no direct stdout/stderr prints; inject optional logger/observer if needed), zero `//nolint` or `t.Skip*`.
-- **Protected guardrail notice:** introducing `internal/httpapi` requires maintainer approval to register it in `internal/domain/boundary_test.go` (allowed imports: `internal/controller`, `internal/domain`, `internal/schema`, `internal/verify`, `internal/ingest`, `internal/ledger`, `internal/export`, `internal/analytics`).
+Expose `internal/controller` and `internal/analytics` over a thin, local-only HTTP JSON API (`ledger serve`) using Go stdlib `net/http` (zero new third-party dependencies) so the Web UI consumes the exact same verified Go core.
 
 ## Scope & Files
 
-- `internal/httpapi/server.go` (new: router, middleware, loopback/origin guards, error status mapper)
-- `internal/httpapi/handlers_*.go` (new: thin JSON handlers grouped by vault, imports, ledger, analytics, export)
-- `internal/httpapi/server_test.go` (new: `httptest` integration tests backed by real SQLite vault)
-- `cmd/ledger/cmd_serve.go` (new: `ledger serve --vault <path> [--addr 127.0.0.1:8420] [--static-dir <dir>]`)
-- `internal/domain/boundary_test.go` (register `internal/httpapi` — requires maintainer approval)
+- `internal/httpapi/server.go`, `internal/httpapi/handlers_*.go` (new)
+- `cmd/ledger/cmd_serve.go` (new: `ledger serve --vault <path> [--addr 127.0.0.1:8420] [--static-dir <dir>] [--allow-remote]`)
+- `internal/domain/boundary_test.go` (register `internal/httpapi` — **protected guardrail path**)
 
-## Contracts & Implementation Details
+## Non-Negotiable Constraints
 
-1. **Local-First Security Defaults**
-   - Default listen address: `127.0.0.1:8420`. Refuse non-loopback addresses unless `--allow-remote` is explicitly passed.
-   - Enforce `http.MaxBytesReader` on all request bodies (e.g., 16 MiB for imports, 1 MiB for mutations).
-   - Reject cross-origin mutating requests (`Origin` header present and not matching allowed localhost origin).
-   - Graceful shutdown on `ctx.Done()` (`SIGINT`/`SIGTERM`) with clean `Controller.Close()`.
-
-2. **Exact-Precision JSON DTOs**
-   - Money values serialized as `{"cents": 1248042, "decimal": "12480.42"}` (or exact decimal strings on input).
-   - Rates serialized as `{"micro_pct": 42500, "decimal": "4.2500"}`.
-   - Dates serialized as `"YYYY-MM-DD"`.
-
-3. **Endpoints (thin wrappers over `Controller`)**
-   - Vault: `GET /api/v1/health`, `GET /api/v1/vault/integrity`, `POST /api/v1/vault/backup`, `POST /api/v1/vault/replay-verify`.
-   - Imports: `POST /api/v1/imports/diff`, `POST /api/v1/imports/stage`, `POST /api/v1/imports/{batchId}/commit`, `POST /api/v1/imports/{batchId}/reject`, `POST /api/v1/imports/{batchId}/rollback`, `GET /api/v1/batches`.
-   - Ledger: `GET/POST /api/v1/accounts`, `PATCH /api/v1/accounts/{id}`, `GET/PUT/DELETE /api/v1/accounts/{id}/rates`, `POST /api/v1/accounts/{id}/rates/fill-forward`, `GET /api/v1/transactions`, `PATCH /api/v1/transactions/{id}`, `DELETE /api/v1/transactions/{id}/overrides/{field}`, `GET /api/v1/pay-stubs`, `PATCH /api/v1/pay-stubs/{id}`, `GET/PUT /api/v1/income/baseline/{year}`, `GET/PATCH /api/v1/income/periods/{year}/{month}`, `POST /api/v1/income/periods/{year}/apply-baseline`, `GET/POST/DELETE /api/v1/taxonomy/flow-types|buckets|merchant-groups`, `GET/POST/DELETE /api/v1/rules`, `POST /api/v1/rules/apply`, `GET/POST/DELETE /api/v1/caps`, `GET /api/v1/audit`, `GET /api/v1/export`.
-   - Analytics: `GET /api/v1/analytics/overview`, `GET /api/v1/analytics/cashflow`, `GET /api/v1/analytics/income`, `GET /api/v1/analytics/projections`.
-
-4. **HTTP Status Mapping**
-   - `400` invalid JSON/args, `404` `domain.ErrNotFound`, `409` duplicate/override conflict/invalid transition, `422` `domain.ErrVerificationFailed`.
+- Follow `AGENTS.md`: **zero new direct Go dependencies** (stdlib `net/http` only), zero `float64` money/rates in JSON DTOs, silent `internal/httpapi`, zero `//nolint` or `t.Skip*`.
 
 ## Out of Scope
 
-- Frontend HTML/CSS/JS application — covered in `PL-019`–`PL-021`.
+- Multi-user authentication, cloud deployment, or frontend build pipeline (`PL-019`–`PL-021`).
 
-## Acceptance Criteria
+## Acceptance Criteria: Local-Only HTTP API Adapter
 
-- [ ] Every endpoint is tested end-to-end via `httptest` against a real SQLite vault, including error status codes and cross-origin rejection.
-- [ ] Non-loopback bind is rejected by default.
-- [ ] Zero third-party Go dependencies added to `go.mod`.
+### Drafted Criteria
 
-## Verification
+GIVEN `ledger serve --vault <path>` started with default flags
+WHEN the server binds its listener
+THEN it binds strictly to `127.0.0.1:8420` and `GET /api/v1/health` responds HTTP `200` with `{"ok": true}`
 
-```sh
-make check
-make test-fuzz
-make test-mutation
-```
+GIVEN a running `httpapi.Server` backed by a real SQLite vault
+WHEN any read endpoint (`/api/v1/vault/integrity`, `/api/v1/accounts`, `/api/v1/transactions`, `/api/v1/pay-stubs`, `/api/v1/batches`, `/api/v1/audit`, `/api/v1/export`, `/api/v1/analytics/overview|cashflow|income|projections`) is requested
+THEN it returns HTTP `200` with JSON where all monetary values include exact integer `cents` + decimal strings, all rates include `micro_pct` + decimal strings, and all dates use `"YYYY-MM-DD"`
+
+GIVEN a running `httpapi.Server`
+WHEN a mutating request (`POST`, `PUT`, `PATCH`, `DELETE`) is sent to any import, ledger, taxonomy, rule, income, or vault endpoint with valid JSON and same-origin headers
+THEN the mutation delegates directly to `Controller` and returns HTTP `200` (or `201`) with the resulting entity or audit event
+
+GIVEN a running `httpapi.Server` receiving a request that triggers a `domain.Err*` sentinel error
+WHEN the handler maps the error to an HTTP response
+THEN `domain.ErrNotFound` returns `404`, `domain.ErrVerificationFailed` returns `422`, `domain.ErrDuplicateArtifact` / `domain.ErrManualOverrideConflict` / `domain.ErrInvalidTransition` return `409`, and malformed JSON/params return `400` with a structured error body
+
+### Suggested Edge Cases Not Yet Covered
+
+GIVEN `ledger serve` invoked with a non-loopback `--addr` (e.g., `0.0.0.0:8420`) without `--allow-remote`
+WHEN startup validation runs
+THEN the command exits with code `2` and does not open a network socket
+- Why: prevents accidentally exposing a local personal finance vault on a LAN or public interface.
+
+GIVEN a `POST`/`PATCH`/`DELETE` request carrying a cross-origin `Origin` header (e.g., `https://evil.example`)
+WHEN the middleware inspects the request
+THEN the server rejects it with HTTP `403` before invoking the handler
+- Why: protects local localhost APIs against cross-site request forgery from other browser tabs.
+
+GIVEN a request body exceeding the configured `http.MaxBytesReader` limit (16 MiB for imports, 1 MiB for JSON mutations)
+WHEN the handler reads the body
+THEN the server responds HTTP `413` and does not allocate unbounded memory
+- Why: bounds memory usage against malformed or oversized payloads.
+
+### Open Questions
+
+- **Guardrail approval (BIG decision):** Adding `internal/httpapi` requires registering it in protected file `internal/domain/boundary_test.go`. Confirm maintainer approval before editing `boundary_test.go`.
+
+### Verification Oracle
+
+- **Raw source of truth:** `internal/controller/controller.go`, `internal/domain/errors.go`, `docs/adr/0001-data-layer-and-storage.md`.
+- **External proof:** `httptest.NewServer` integration tests against a real SQLite vault exercising every route, status code, loopback guard, CSRF `Origin` guard, and `MaxBytesReader` limit, plus `make check && make test-fuzz && make test-mutation`.
