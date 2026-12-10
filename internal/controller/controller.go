@@ -5,11 +5,14 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"slices"
 
 	"github.com/brian-nunez/private-ledger/internal/domain"
 	"github.com/brian-nunez/private-ledger/internal/ingest"
+	"github.com/brian-nunez/private-ledger/internal/ingest/adaptors"
 	"github.com/brian-nunez/private-ledger/internal/ingest/adaptors/jsonv1"
 	"github.com/brian-nunez/private-ledger/internal/ledger"
 	"github.com/brian-nunez/private-ledger/internal/ledger/adaptors/sqlite"
@@ -29,7 +32,7 @@ type Builder struct {
 // Controller coordinates ingestion and canonical ledger operations over a
 // single opened SQLite vault.
 type Controller struct {
-	vault          *sqlitevault.Vault
+	vault          io.Closer
 	pipeline       *ingest.Pipeline
 	ledger         *ledger.Service
 	auditObservers []ledger.AuditObserver
@@ -107,14 +110,10 @@ func (b *Builder) Build(ctx context.Context) (*Controller, error) {
 		return nil, err
 	}
 
-	ctrl, err := b.wireController(vault)
-	if err != nil {
-		_ = vault.Close()
+	repo, repoErr := sqlite.NewRepository(vault)
+	decoder, decoderErr := jsonv1.NewDecoderBuilder().WithStrict(b.strictJSON).Build()
 
-		return nil, err
-	}
-
-	return ctrl, nil
+	return b.wireController(vault, repo, decoder, errors.Join(repoErr, decoderErr))
 }
 
 func (b *Builder) openVault(ctx context.Context) (*sqlitevault.Vault, error) {
@@ -133,17 +132,12 @@ func (b *Builder) openVault(ctx context.Context) (*sqlitevault.Vault, error) {
 	return vault, nil
 }
 
-func (b *Builder) wireController(vault *sqlitevault.Vault) (*Controller, error) {
-	repo, err := sqlite.NewRepository(vault)
-	if err != nil {
-		return nil, fmt.Errorf("create sqlite repository: %w", err)
-	}
-
-	decoder, err := jsonv1.NewDecoderBuilder().WithStrict(b.strictJSON).Build()
-	if err != nil {
-		return nil, fmt.Errorf("build jsonv1 decoder: %w", err)
-	}
-
+func (b *Builder) wireController(
+	vault io.Closer,
+	repo *sqlite.Repository,
+	decoder adaptors.Decoder,
+	setupErr error,
+) (*Controller, error) {
 	pipelineBuilder := ingest.NewPipelineBuilder().
 		WithDecoder(decoder).
 		WithStore(repo).
@@ -152,10 +146,7 @@ func (b *Builder) wireController(vault *sqlitevault.Vault) (*Controller, error) 
 		pipelineBuilder = pipelineBuilder.WithObserver(observer)
 	}
 
-	pipeline, err := pipelineBuilder.Build()
-	if err != nil {
-		return nil, fmt.Errorf("build ingest pipeline: %w", err)
-	}
+	pipeline, pipelineErr := pipelineBuilder.Build()
 
 	auditObservers := slices.Clone(b.auditObservers)
 
@@ -166,9 +157,9 @@ func (b *Builder) wireController(vault *sqlitevault.Vault) (*Controller, error) 
 		serviceBuilder = serviceBuilder.WithObserver(observer)
 	}
 
-	svc, err := serviceBuilder.Build()
-	if err != nil {
-		return nil, fmt.Errorf("build ledger service: %w", err)
+	svc, serviceErr := serviceBuilder.Build()
+	if err := errors.Join(setupErr, pipelineErr, serviceErr); err != nil {
+		return nil, fmt.Errorf("wire controller: %w", errors.Join(err, vault.Close()))
 	}
 
 	return &Controller{

@@ -5,6 +5,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -19,6 +20,7 @@ import (
 // verification reader, and ingestion batch persistence ports.
 type Repository struct {
 	vault *sqlitevault.Vault
+	newID func() (string, error)
 }
 
 const (
@@ -47,7 +49,7 @@ func NewRepository(vault *sqlitevault.Vault) (*Repository, error) {
 		return nil, fmt.Errorf("sqlite vault is required: %w", ledger.ErrInvalidConfig)
 	}
 
-	return &Repository{vault: vault}, nil
+	return &Repository{vault: vault, newID: domain.NewID}, nil
 }
 
 func (r *Repository) db() (*sql.DB, error) {
@@ -78,17 +80,16 @@ func nowUTC() string {
 	return time.Now().UTC().Format(time.RFC3339Nano)
 }
 
-func encodeOverriddenFields(fields []string) (string, error) {
+type storedOverrideFields []string
+
+func (fields storedOverrideFields) Value() (driver.Value, error) {
 	if len(fields) == 0 {
 		return emptyJSONList, nil
 	}
 
-	raw, err := json.Marshal(fields)
-	if err != nil {
-		return "", fmt.Errorf("marshal overridden fields: %w", err)
-	}
+	raw, err := json.Marshal([]string(fields))
 
-	return string(raw), nil
+	return string(raw), err
 }
 
 func decodeOverriddenFields(raw string) ([]string, error) {
@@ -139,23 +140,17 @@ func boolToSQLInt(b bool) int {
 	return sqlBoolFalse
 }
 
-func insertAuditEventTx(
+func (r *Repository) insertAuditEventTx(
 	ctx context.Context,
 	tx *sql.Tx,
 	event domain.AuditEvent,
 ) (domain.AuditEvent, error) {
-	if event.ID == "" {
-		id, err := domain.NewID()
-		if err != nil {
-			return domain.AuditEvent{}, fmt.Errorf("generate audit event id: %w", err)
-		}
-
-		event.ID = id
+	id, err := r.newID()
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf("generate audit event id: %w", err)
 	}
 
-	if event.CreatedAt == "" {
-		event.CreatedAt = nowUTC()
-	}
+	event.ID = id
 
 	const query = `
 INSERT INTO audit_events (
@@ -163,7 +158,7 @@ INSERT INTO audit_events (
 	reason, source, batch_id, created_at
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
-	_, err := tx.ExecContext(
+	_, err = tx.ExecContext(
 		ctx,
 		query,
 		event.ID,

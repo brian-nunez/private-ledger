@@ -11,6 +11,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/brian-nunez/private-ledger/internal/controller"
+	"github.com/brian-nunez/private-ledger/internal/domain"
 )
 
 const (
@@ -120,31 +121,9 @@ func runBatches(ctx context.Context, args []string, stdout io.Writer) error {
 		return fmt.Errorf("list batches: %w", err)
 	}
 
-	tw := newTabWriter(stdout)
+	const header = "ID\tSTATE\tFORMAT\tSCHEMA\tCREATED_AT"
 
-	if _, err = fmt.Fprintln(tw, "ID\tSTATE\tFORMAT\tSCHEMA\tCREATED_AT"); err != nil {
-		return fmt.Errorf("write batches header: %w", err)
-	}
-
-	for _, b := range batches {
-		if _, err = fmt.Fprintf(
-			tw,
-			"%s\t%s\t%s\t%d\t%s\n",
-			b.ID,
-			b.State,
-			b.SourceFormat,
-			b.SchemaVersion,
-			b.CreatedAt,
-		); err != nil {
-			return fmt.Errorf("write batch row: %w", err)
-		}
-	}
-
-	if err = tw.Flush(); err != nil {
-		return fmt.Errorf("flush batches table: %w", err)
-	}
-
-	return nil
+	return writeTable(stdout, "batches", header, batches, formatBatchRow)
 }
 
 func runTransactions(ctx context.Context, args []string, stdout io.Writer) error {
@@ -170,40 +149,65 @@ func runTransactions(ctx context.Context, args []string, stdout io.Writer) error
 		return fmt.Errorf("list transactions: %w", err)
 	}
 
-	tw := newTabWriter(stdout)
-
 	const header = "ID\tDATE\tAMOUNT\tFLOW_TYPE\tBUCKET\tGROUP\tDESCRIPTION\tOVERRIDES"
-	if _, err = fmt.Fprintln(tw, header); err != nil {
-		return fmt.Errorf("write transactions header: %w", err)
-	}
 
-	for _, tx := range txs {
-		overrides := emptyCell
-		if len(tx.OverriddenFields) > 0 {
-			overrides = strings.Join(tx.OverriddenFields, ",")
+	return writeTable(stdout, "transactions", header, txs, formatTransactionRow)
+}
+
+func writeTable[T any](
+	stdout io.Writer,
+	name, header string,
+	entries []T,
+	format func(T) string,
+) error {
+	tw := tabwriter.NewWriter(stdout, tabMinWidth, tabWidth, tabPadding, ' ', 0)
+
+	for i := range len(entries) + 1 {
+		row := header
+		if i != 0 {
+			row = format(entries[i-1])
 		}
 
-		if _, err = fmt.Fprintf(
-			tw,
-			"%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-			tx.ID,
-			tx.PostedDate.String(),
-			tx.Amount.Format(),
-			cellOrDash(tx.FlowTypeID),
-			cellOrDash(tx.BucketID),
-			cellOrDash(tx.MerchantGroupID),
-			tx.DisplayDescription,
-			overrides,
-		); err != nil {
-			return fmt.Errorf("write transaction row: %w", err)
+		if _, err := fmt.Fprintln(tw, row); err != nil {
+			return fmt.Errorf("write %s table row: %w", name, err)
 		}
 	}
 
-	if err = tw.Flush(); err != nil {
-		return fmt.Errorf("flush transactions table: %w", err)
+	if err := tw.Flush(); err != nil {
+		return fmt.Errorf("flush %s table: %w", name, err)
 	}
 
 	return nil
+}
+
+func formatBatchRow(batch domain.ImportBatch) string {
+	return fmt.Sprintf(
+		"%s\t%s\t%s\t%d\t%s",
+		batch.ID,
+		batch.State,
+		batch.SourceFormat,
+		batch.SchemaVersion,
+		batch.CreatedAt,
+	)
+}
+
+func formatTransactionRow(tx domain.Transaction) string {
+	overrides := emptyCell
+	if len(tx.OverriddenFields) > 0 {
+		overrides = strings.Join(tx.OverriddenFields, ",")
+	}
+
+	return fmt.Sprintf(
+		"%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s",
+		tx.ID,
+		tx.PostedDate.String(),
+		tx.Amount.Format(),
+		cellOrDash(tx.FlowTypeID),
+		cellOrDash(tx.BucketID),
+		cellOrDash(tx.MerchantGroupID),
+		tx.DisplayDescription,
+		overrides,
+	)
 }
 
 func runEdit(ctx context.Context, args []string, stdout io.Writer) error {
@@ -370,12 +374,9 @@ func openController(ctx context.Context, vaultPath string) (*controller.Controll
 }
 
 func readInputFile(filePath string) ([]byte, error) {
-	absPath, err := filepath.Abs(filePath)
-	if err != nil {
-		return nil, fmt.Errorf("resolve input path %q: %w", filePath, err)
-	}
+	cleanPath := filepath.Clean(filePath)
 
-	raw, err := fs.ReadFile(os.DirFS(filepath.Dir(absPath)), filepath.Base(absPath))
+	raw, err := fs.ReadFile(os.DirFS(filepath.Dir(cleanPath)), filepath.Base(cleanPath))
 	if err != nil {
 		return nil, fmt.Errorf("read input file %q: %w", filePath, err)
 	}
@@ -451,10 +452,6 @@ func writeReport(stdout io.Writer, report *controller.VerificationReport) error 
 	}
 
 	return nil
-}
-
-func newTabWriter(w io.Writer) *tabwriter.Writer {
-	return tabwriter.NewWriter(w, tabMinWidth, tabWidth, tabPadding, ' ', 0)
 }
 
 func cellOrDash(val string) string {

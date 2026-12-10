@@ -93,20 +93,18 @@ func (r *Repository) UpdateBatchState(
 	const query = `
 UPDATE import_batches
 SET state = ?, summary_json = ?
-WHERE id = ?`
+WHERE id = ?
+RETURNING id`
 
-	res, err := db.ExecContext(ctx, query, string(state), summaryJSON, batchID)
+	var updatedID string
+
+	err = db.QueryRowContext(ctx, query, string(state), summaryJSON, batchID).Scan(&updatedID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("batch %q: %w", batchID, domain.ErrNotFound)
+	}
+
 	if err != nil {
 		return fmt.Errorf("update batch state: %w", err)
-	}
-
-	affected, err := res.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("read rows affected: %w", err)
-	}
-
-	if affected == 0 {
-		return fmt.Errorf("batch %q: %w", batchID, domain.ErrNotFound)
 	}
 
 	return nil
@@ -117,12 +115,12 @@ func (r *Repository) GetBatchWithArtifact(
 	ctx context.Context,
 	batchID string,
 ) (domain.ImportBatch, domain.RawArtifact, error) {
-	batch, err := r.GetBatch(ctx, batchID)
+	db, err := r.db()
 	if err != nil {
 		return domain.ImportBatch{}, domain.RawArtifact{}, err
 	}
 
-	db, err := r.db()
+	batch, err := getBatch(ctx, db, batchID)
 	if err != nil {
 		return domain.ImportBatch{}, domain.RawArtifact{}, err
 	}
@@ -181,24 +179,31 @@ func (r *Repository) CommitStatement(
 
 		now := nowUTC()
 
-		acctID, err := upsertAccountTx(txCtx, tx, account, stmt.ClosingBalance, stmt.PeriodEnd, now)
+		acctID, err := r.upsertAccountTx(
+			txCtx,
+			tx,
+			account,
+			stmt.ClosingBalance,
+			stmt.PeriodEnd,
+			now,
+		)
 		if err != nil {
 			return err
 		}
 
-		stmtID, err := insertStatementTx(txCtx, tx, acctID, batchID, stmt, now)
+		stmtID, err := r.insertStatementTx(txCtx, tx, acctID, batchID, stmt, now)
 		if err != nil {
 			return err
 		}
 
-		count, err := insertStatementTransactionsTx(txCtx, tx, acctID, stmtID, batchID, txs, now)
+		count, err := r.insertStatementTransactionsTx(txCtx, tx, acctID, stmtID, batchID, txs, now)
 		if err != nil {
 			return err
 		}
 
 		inserted = count
 
-		ruleRes, err := applyRulesTx(txCtx, tx, batchID, now)
+		ruleRes, err := r.applyRulesTx(txCtx, tx, batchID, now)
 		if err != nil {
 			return err
 		}
@@ -231,16 +236,25 @@ func (r *Repository) CommitPayStubs(
 		now := nowUTC()
 
 		for _, stub := range stubs {
-			exists, err := existsByFingerprintTx(txCtx, tx, "pay_stubs", stub.DedupeFingerprint)
+			const fingerprintQuery = `SELECT EXISTS(
+				SELECT 1 FROM pay_stubs WHERE dedupe_fingerprint = ?
+			)`
+
+			exists, err := existsByFingerprintTx(
+				txCtx,
+				tx,
+				fingerprintQuery,
+				stub.DedupeFingerprint,
+			)
 			if err != nil {
-				return err
+				return fmt.Errorf("check fingerprint in pay_stubs: %w", err)
 			}
 
 			if exists {
 				continue
 			}
 
-			if err = insertPayStubTx(txCtx, tx, batchID, stub, now); err != nil {
+			if err = r.insertPayStubTx(txCtx, tx, batchID, stub, now); err != nil {
 				return err
 			}
 
@@ -273,7 +287,7 @@ func (r *Repository) CommitAccountSnapshot(
 		now := nowUTC()
 
 		for _, acct := range accounts {
-			if err := upsertSnapshotAccountTx(txCtx, tx, acct, now); err != nil {
+			if err := r.upsertSnapshotAccountTx(txCtx, tx, acct, now); err != nil {
 				return err
 			}
 
@@ -300,7 +314,7 @@ func (r *Repository) RollbackBatch(
 	var auditEvent domain.AuditEvent
 
 	err := r.withTx(ctx, "rollback batch", func(txCtx context.Context, tx *sql.Tx) error {
-		ev, rbErr := rollbackBatchTx(txCtx, tx, batchID, force)
+		ev, rbErr := r.rollbackBatchTx(txCtx, tx, batchID, force)
 		if rbErr != nil {
 			return rbErr
 		}
@@ -316,7 +330,7 @@ func (r *Repository) RollbackBatch(
 	return auditEvent, nil
 }
 
-func rollbackBatchTx(
+func (r *Repository) rollbackBatchTx(
 	ctx context.Context,
 	tx *sql.Tx,
 	batchID string,
@@ -370,10 +384,10 @@ func rollbackBatchTx(
 		}
 	}
 
-	return finalizeBatchRollbackTx(ctx, tx, batchID, force, now)
+	return r.finalizeBatchRollbackTx(ctx, tx, batchID, force, now)
 }
 
-func finalizeBatchRollbackTx(
+func (r *Repository) finalizeBatchRollbackTx(
 	ctx context.Context,
 	tx *sql.Tx,
 	batchID string,
@@ -395,7 +409,7 @@ func finalizeBatchRollbackTx(
 		reason = "forced batch rollback"
 	}
 
-	return insertAuditEventTx(ctx, tx, domain.AuditEvent{
+	return r.insertAuditEventTx(ctx, tx, domain.AuditEvent{
 		ID:         "",
 		EntityType: entityImportBatch,
 		EntityID:   batchID,
@@ -409,7 +423,7 @@ func finalizeBatchRollbackTx(
 	})
 }
 
-func upsertAccountTx(
+func (r *Repository) upsertAccountTx(
 	ctx context.Context,
 	tx *sql.Tx,
 	acct domain.Account,
@@ -429,7 +443,7 @@ func upsertAccountTx(
 	}
 
 	if !found {
-		return insertAccountTx(ctx, tx, acct, closingBalance, now)
+		return r.insertAccountTx(ctx, tx, acct, closingBalance, now)
 	}
 
 	if closingBalance == nil {
@@ -479,14 +493,14 @@ func shouldUpdateAccountBalanceTx(
 	return newerCount == 0, nil
 }
 
-func insertAccountTx(
+func (r *Repository) insertAccountTx(
 	ctx context.Context,
 	tx *sql.Tx,
 	acct domain.Account,
 	closingBalance *domain.Money,
 	now string,
 ) (string, error) {
-	id, err := domain.NewID()
+	id, err := r.newID()
 	if err != nil {
 		return "", fmt.Errorf("generate account id: %w", err)
 	}
@@ -532,7 +546,7 @@ INSERT INTO accounts (
 	return id, nil
 }
 
-func upsertSnapshotAccountTx(
+func (r *Repository) upsertSnapshotAccountTx(
 	ctx context.Context,
 	tx *sql.Tx,
 	acct domain.Account,
@@ -550,7 +564,7 @@ func upsertSnapshotAccountTx(
 	}
 
 	if !found {
-		_, err = upsertAccountTx(ctx, tx, acct, nil, domain.Date{}, now)
+		_, err = r.insertAccountTx(ctx, tx, acct, nil, now)
 
 		return err
 	}
@@ -615,14 +629,14 @@ func findAccountIDByKeyTx(
 	return "", false, nil
 }
 
-func insertStatementTx(
+func (r *Repository) insertStatementTx(
 	ctx context.Context,
 	tx *sql.Tx,
 	accountID, batchID string,
 	stmt domain.Statement,
 	now string,
 ) (string, error) {
-	id, err := domain.NewID()
+	id, err := r.newID()
 	if err != nil {
 		return "", fmt.Errorf("generate statement id: %w", err)
 	}
@@ -652,7 +666,7 @@ INSERT INTO statements (
 	return id, nil
 }
 
-func insertStatementTransactionsTx(
+func (r *Repository) insertStatementTransactionsTx(
 	ctx context.Context,
 	tx *sql.Tx,
 	accountID, statementID, batchID string,
@@ -680,16 +694,20 @@ func insertStatementTransactionsTx(
 			occIdx,
 		)
 
-		exists, err := existsByFingerprintTx(ctx, tx, "transactions", fp)
+		const fingerprintQuery = `SELECT EXISTS(
+			SELECT 1 FROM transactions WHERE dedupe_fingerprint = ?
+		)`
+
+		exists, err := existsByFingerprintTx(ctx, tx, fingerprintQuery, fp)
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf("check fingerprint in transactions: %w", err)
 		}
 
 		if exists {
 			continue
 		}
 
-		if err = insertSingleTransactionTx(
+		if err = r.insertSingleTransactionTx(
 			ctx,
 			tx,
 			accountID,
@@ -708,19 +726,19 @@ func insertStatementTransactionsTx(
 	return inserted, nil
 }
 
-func insertSingleTransactionTx(
+func (r *Repository) insertSingleTransactionTx(
 	ctx context.Context,
 	tx *sql.Tx,
 	accountID, statementID, batchID, fp string,
 	item domain.Transaction,
 	now string,
 ) error {
-	id, err := domain.NewID()
+	id, err := r.newID()
 	if err != nil {
 		return fmt.Errorf("generate transaction id: %w", err)
 	}
 
-	flowID, groupID, bucketID, err := resolveTransactionRefsTx(ctx, tx, item)
+	flowID, groupID, bucketID, err := r.resolveTransactionRefsTx(ctx, tx, item)
 	if err != nil {
 		return err
 	}
@@ -764,7 +782,7 @@ INSERT INTO transactions (
 	return nil
 }
 
-func resolveTransactionRefsTx(
+func (r *Repository) resolveTransactionRefsTx(
 	ctx context.Context,
 	tx *sql.Tx,
 	item domain.Transaction,
@@ -779,7 +797,7 @@ func resolveTransactionRefsTx(
 		return "", "", "", err
 	}
 
-	groupID, err := resolveOptionalMerchantGroupIDTx(ctx, tx, item.MerchantGroupID, bucketID)
+	groupID, err := r.resolveOptionalMerchantGroupIDTx(ctx, tx, item.MerchantGroupID, bucketID)
 	if err != nil {
 		return "", "", "", err
 	}
@@ -787,14 +805,14 @@ func resolveTransactionRefsTx(
 	return flowID, groupID, bucketID, nil
 }
 
-func insertPayStubTx(
+func (r *Repository) insertPayStubTx(
 	ctx context.Context,
 	tx *sql.Tx,
 	batchID string,
 	stub domain.PayStub,
 	now string,
 ) error {
-	id, err := domain.NewID()
+	id, err := r.newID()
 	if err != nil {
 		return fmt.Errorf("generate pay stub id: %w", err)
 	}
@@ -837,30 +855,15 @@ INSERT INTO pay_stubs (
 func existsByFingerprintTx(
 	ctx context.Context,
 	tx *sql.Tx,
-	table string,
+	query string,
 	fingerprint string,
 ) (bool, error) {
-	var query string
-
-	switch table {
-	case "transactions":
-		query = `SELECT COUNT(1) FROM transactions WHERE dedupe_fingerprint = ?`
-	case "pay_stubs":
-		query = `SELECT COUNT(1) FROM pay_stubs WHERE dedupe_fingerprint = ?`
-	default:
-		return false, fmt.Errorf(
-			"unsupported fingerprint table %q: %w",
-			table,
-			domain.ErrInvalidEnum,
-		)
+	var exists bool
+	if err := tx.QueryRowContext(ctx, query, fingerprint).Scan(&exists); err != nil {
+		return false, fmt.Errorf("query fingerprint: %w", err)
 	}
 
-	var count int
-	if err := tx.QueryRowContext(ctx, query, fingerprint).Scan(&count); err != nil {
-		return false, fmt.Errorf("check fingerprint in %s: %w", table, err)
-	}
-
-	return count > 0, nil
+	return exists, nil
 }
 
 func ensureBatchVerifiedTx(ctx context.Context, tx *sql.Tx, batchID string) error {
@@ -885,31 +888,29 @@ func markBatchCommittedTx(ctx context.Context, tx *sql.Tx, batchID, now string) 
 	const query = `
 UPDATE import_batches
 SET state = ?, committed_at = ?
-WHERE id = ? AND state = ?`
+WHERE id = ? AND state = ?
+RETURNING id`
 
-	res, err := tx.ExecContext(
+	var updatedID string
+
+	err := tx.QueryRowContext(
 		ctx,
 		query,
 		string(domain.BatchStateCommitted),
 		now,
 		batchID,
 		string(domain.BatchStateVerified),
-	)
-	if err != nil {
-		return fmt.Errorf("mark batch committed: %w", err)
-	}
-
-	affected, err := res.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("read batch commit rows affected: %w", err)
-	}
-
-	if affected != 1 {
+	).Scan(&updatedID)
+	if errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf(
 			"batch %q not in verified state: %w",
 			batchID,
 			domain.ErrInvalidTransition,
 		)
+	}
+
+	if err != nil {
+		return fmt.Errorf("mark batch committed: %w", err)
 	}
 
 	return nil

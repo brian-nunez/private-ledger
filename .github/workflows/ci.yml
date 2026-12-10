@@ -37,18 +37,24 @@ jobs:
         run: make tools
 
       - name: Run PR checks
+        shell: bash
+        run: make check | tee "$RUNNER_TEMP/ci-check.log"
+
+      - name: Publish statement coverage
+        if: always()
         run: |
-          set -euo pipefail
-          make check | tee /tmp/ci-check.log
-          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-            {
-              echo "## Unit Test Coverage"
-              echo '```text'
-              grep -E '(coverage:|total:|Total statement coverage:)' /tmp/ci-check.log || true
-              echo '```'
-            } >> "${GITHUB_STEP_SUMMARY}"
+          if [ -f "$RUNNER_TEMP/ci-check.log" ]; then
+            grep -E '(coverage:|total:|statement coverage|Uncovered statement block:)' "$RUNNER_TEMP/ci-check.log" \
+              > "$RUNNER_TEMP/coverage-summary" || true
+            if [ -s "$RUNNER_TEMP/coverage-summary" ]; then
+              {
+                echo "## Statement coverage"
+                echo '```text'
+                cat "$RUNNER_TEMP/coverage-summary"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
           fi
-          rm -f /tmp/ci-check.log
 
       - name: Verify clean working tree
         run: |
@@ -82,7 +88,7 @@ jobs:
         run: make tools
 
       - name: Run fuzz tests
-        run: make test-fuzz FUZZTIME=5s
+        run: make test-fuzz
 
       - name: Run mutation tests
         run: make test-mutation

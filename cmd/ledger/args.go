@@ -32,27 +32,29 @@ func parseCommandArgs(
 		pos:    nil,
 	}
 
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
+	for len(args) != 0 {
+		arg := args[0]
 		if arg == "--" {
-			out.pos = append(out.pos, args[i+1:]...)
+			out.pos = append(out.pos, args[1:]...)
 
 			break
 		}
 
 		if !strings.HasPrefix(arg, "--") {
 			out.pos = append(out.pos, arg)
+			args = args[1:]
 
 			continue
 		}
 
-		consumedNext, err := parseFlagToken(args, i, valueFlags, boolFlags, out)
+		consumedNext, err := parseFlagToken(args, valueFlags, boolFlags, out)
 		if err != nil {
 			return nil, err
 		}
 
+		args = args[1:]
 		if consumedNext {
-			i++
+			args = args[1:]
 		}
 	}
 
@@ -61,12 +63,11 @@ func parseCommandArgs(
 
 func parseFlagToken(
 	args []string,
-	idx int,
 	valueFlags map[string]bool,
 	boolFlags map[string]bool,
 	out *parsedArgs,
 ) (bool, error) {
-	token := strings.TrimPrefix(args[idx], "--")
+	token := strings.TrimPrefix(args[0], "--")
 	name, inlineVal, hasInline := strings.Cut(token, "=")
 
 	if boolFlags[name] {
@@ -74,7 +75,7 @@ func parseFlagToken(
 	}
 
 	if valueFlags[name] {
-		return parseValueFlag(args, idx, name, inlineVal, hasInline, out)
+		return parseValueFlag(args[1:], name, inlineVal, hasInline, out)
 	}
 
 	return false, fmt.Errorf("--%s: %w", name, errUnknownFlag)
@@ -105,7 +106,6 @@ func parseBoolFlag(
 
 func parseValueFlag(
 	args []string,
-	idx int,
 	name, inlineVal string,
 	hasInline bool,
 	out *parsedArgs,
@@ -116,11 +116,11 @@ func parseValueFlag(
 		return false, nil
 	}
 
-	if idx+1 >= len(args) {
+	if len(args) == 0 {
 		return false, fmt.Errorf("--%s: %w", name, errMissingValue)
 	}
 
-	out.values[name] = args[idx+1]
+	out.values[name] = args[0]
 
 	return true, nil
 }

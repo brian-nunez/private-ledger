@@ -111,12 +111,10 @@ func TestVaultOpenFilesystemErrors(t *testing.T) {
 	}
 }
 
-func TestVaultOpenCanceledAndReadOnlyErrors(t *testing.T) {
+func TestVaultOpenCanceledAndInvalidDSNErrors(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	tmpDir := t.TempDir()
-
 	canceledCtx, cancel := context.WithCancel(ctx)
 	cancel()
 
@@ -125,23 +123,13 @@ func TestVaultOpenCanceledAndReadOnlyErrors(t *testing.T) {
 		t.Fatal("expected error opening vault with canceled context")
 	}
 
-	roPath := filepath.Join(tmpDir, "readonly.db")
-	if err := os.WriteFile(roPath, nil, 0o400); err != nil {
-		t.Fatalf("write readonly db: %v", err)
-	}
-
-	t.Cleanup(func() {
-		if err := os.Chmod(roPath, 0o600); err != nil {
-			t.Errorf("restore readonly db mode: %v", err)
-		}
-	})
-
-	vReadOnly := mustBuildVault(
+	vInvalidDSN := mustBuildVault(
 		t,
-		sqlitevault.NewVaultBuilder().WithPath("file:"+roPath+"?mode=ro"),
+		sqlitevault.NewVaultBuilder().WithPath("file:vault.db?invalid=%ZZ"),
 	)
-	if openErr := vReadOnly.Open(ctx); openErr == nil {
-		t.Fatal("expected error opening read-only sqlite db")
+	if openErr := vInvalidDSN.Open(ctx); openErr == nil ||
+		!strings.Contains(openErr.Error(), "create sqlite connector") {
+		t.Fatalf("invalid DSN Open error = %v, want connector error", openErr)
 	}
 }
 

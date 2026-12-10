@@ -222,29 +222,7 @@ SELECT id, institution, name, mask_last4, account_group, tax_bucket,
 FROM accounts
 ORDER BY institution ASC, name ASC, mask_last4 ASC`
 
-	rows, err := db.QueryContext(ctx, query)
-	if err != nil {
-		return nil, fmt.Errorf("query accounts: %w", err)
-	}
-
-	defer func() { _ = rows.Close() }()
-
-	var out []domain.Account
-
-	for rows.Next() {
-		acct, scanErr := scanAccount(rows)
-		if scanErr != nil {
-			return nil, scanErr
-		}
-
-		out = append(out, acct)
-	}
-
-	if err = rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate accounts: %w", err)
-	}
-
-	return out, nil
+	return readRows(ctx, db, "accounts", query, scanAccount)
 }
 
 // ListTransactions returns transactions matching filter ordered by posted_date DESC.
@@ -259,29 +237,7 @@ func (r *Repository) ListTransactions(
 
 	query, args := buildListTransactionsQuery(filter)
 
-	rows, err := db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("query transactions: %w", err)
-	}
-
-	defer func() { _ = rows.Close() }()
-
-	var out []domain.Transaction
-
-	for rows.Next() {
-		tx, scanErr := scanTransaction(rows)
-		if scanErr != nil {
-			return nil, scanErr
-		}
-
-		out = append(out, tx)
-	}
-
-	if err = rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate transactions: %w", err)
-	}
-
-	return out, nil
+	return readRows(ctx, db, "transactions", query, scanTransaction, args...)
 }
 
 // GetTransaction returns a single transaction by ID or domain.ErrNotFound.
@@ -329,29 +285,7 @@ SELECT id, batch_id, pay_date, source, stub_type, status,
 FROM pay_stubs
 ORDER BY pay_date DESC, id ASC`
 
-	rows, err := db.QueryContext(ctx, query)
-	if err != nil {
-		return nil, fmt.Errorf("query pay stubs: %w", err)
-	}
-
-	defer func() { _ = rows.Close() }()
-
-	var out []domain.PayStub
-
-	for rows.Next() {
-		ps, scanErr := scanPayStub(rows)
-		if scanErr != nil {
-			return nil, scanErr
-		}
-
-		out = append(out, ps)
-	}
-
-	if err = rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate pay stubs: %w", err)
-	}
-
-	return out, nil
+	return readRows(ctx, db, "pay stubs", query, scanPayStub)
 }
 
 // ListBatches returns all import batches ordered by created_at DESC.
@@ -367,29 +301,7 @@ SELECT id, state, source_format, schema_version, artifact_sha256,
 FROM import_batches
 ORDER BY created_at DESC, id ASC`
 
-	rows, err := db.QueryContext(ctx, query)
-	if err != nil {
-		return nil, fmt.Errorf("query batches: %w", err)
-	}
-
-	defer func() { _ = rows.Close() }()
-
-	var out []domain.ImportBatch
-
-	for rows.Next() {
-		batch, scanErr := scanBatch(rows)
-		if scanErr != nil {
-			return nil, scanErr
-		}
-
-		out = append(out, batch)
-	}
-
-	if err = rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate batches: %w", err)
-	}
-
-	return out, nil
+	return readRows(ctx, db, "batches", query, scanBatch)
 }
 
 // GetBatch returns a single import batch by ID or domain.ErrNotFound.
@@ -399,6 +311,10 @@ func (r *Repository) GetBatch(ctx context.Context, id string) (domain.ImportBatc
 		return domain.ImportBatch{}, err
 	}
 
+	return getBatch(ctx, db, id)
+}
+
+func getBatch(ctx context.Context, db *sql.DB, id string) (domain.ImportBatch, error) {
 	const query = `
 SELECT id, state, source_format, schema_version, artifact_sha256,
        summary_json, created_at, committed_at, rolled_back_at
@@ -429,26 +345,36 @@ func (r *Repository) ListAuditEvents(
 
 	query, args := buildListAuditEventsQuery(entityType, entityID)
 
+	return readRows(ctx, db, "audit events", query, scanAuditEvent, args...)
+}
+
+func readRows[T any](
+	ctx context.Context,
+	db *sql.DB,
+	entity, query string,
+	scan func(rowScanner) (T, error),
+	args ...any,
+) ([]T, error) {
 	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("query audit events: %w", err)
+		return nil, fmt.Errorf("query %s: %w", entity, err)
 	}
 
 	defer func() { _ = rows.Close() }()
 
-	var out []domain.AuditEvent
+	var out []T
 
 	for rows.Next() {
-		ev, scanErr := scanAuditEvent(rows)
+		value, scanErr := scan(rows)
 		if scanErr != nil {
 			return nil, scanErr
 		}
 
-		out = append(out, ev)
+		out = append(out, value)
 	}
 
 	if err = rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate audit events: %w", err)
+		return nil, fmt.Errorf("iterate %s: %w", entity, err)
 	}
 
 	return out, nil

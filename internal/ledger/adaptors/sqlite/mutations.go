@@ -18,8 +18,9 @@ func (r *Repository) EditTransactionField(
 	ctx context.Context,
 	txID, field, newValue, reason string,
 ) (domain.AuditEvent, error) {
-	if err := ledger.ValidateEditableField(field); err != nil {
-		return domain.AuditEvent{}, fmt.Errorf("validate field: %w", err)
+	editField, selectErr := r.selectFieldEdit(field)
+	if selectErr != nil {
+		return domain.AuditEvent{}, selectErr
 	}
 
 	var event domain.AuditEvent
@@ -32,29 +33,24 @@ func (r *Repository) EditTransactionField(
 
 		now := nowUTC()
 
-		oldVal, err := applyFieldEditTx(txCtx, tx, current, field, newValue, now)
+		oldVal, err := editField(txCtx, tx, current, newValue, now)
 		if err != nil {
 			return err
 		}
 
 		pinned := ledger.PinField(current.OverriddenFields, field)
 
-		pinnedJSON, err := encodeOverriddenFields(pinned)
-		if err != nil {
-			return err
-		}
-
 		if _, err = tx.ExecContext(
 			txCtx,
 			`UPDATE transactions SET overridden_fields_json = ?, updated_at = ? WHERE id = ?`,
-			pinnedJSON,
+			storedOverrideFields(pinned),
 			now,
 			txID,
 		); err != nil {
 			return fmt.Errorf("pin overridden field: %w", err)
 		}
 
-		event, err = insertAuditEventTx(txCtx, tx, domain.AuditEvent{
+		event, err = r.insertAuditEventTx(txCtx, tx, domain.AuditEvent{
 			ID:         "",
 			EntityType: entityTransaction,
 			EntityID:   txID,
@@ -92,7 +88,7 @@ func (r *Repository) ResetTransactionOverride(
 		ctx,
 		"reset transaction override",
 		func(txCtx context.Context, tx *sql.Tx) error {
-			ev, resetErr := resetTransactionOverrideTx(txCtx, tx, txID, field, reason)
+			ev, resetErr := r.resetTransactionOverrideTx(txCtx, tx, txID, field, reason)
 			if resetErr != nil {
 				return resetErr
 			}
@@ -109,7 +105,7 @@ func (r *Repository) ResetTransactionOverride(
 	return event, nil
 }
 
-func resetTransactionOverrideTx(
+func (r *Repository) resetTransactionOverrideTx(
 	ctx context.Context,
 	tx *sql.Tx,
 	txID, field, reason string,
@@ -126,23 +122,18 @@ func resetTransactionOverrideTx(
 		return empty, nil
 	}
 
-	encoded, err := encodeOverriddenFields(unpinned)
-	if err != nil {
-		return domain.AuditEvent{}, err
-	}
-
 	now := nowUTC()
 	if _, err = tx.ExecContext(
 		ctx,
 		`UPDATE transactions SET overridden_fields_json = ?, updated_at = ? WHERE id = ?`,
-		encoded,
+		storedOverrideFields(unpinned),
 		now,
 		txID,
 	); err != nil {
 		return domain.AuditEvent{}, fmt.Errorf("reset overridden field: %w", err)
 	}
 
-	return insertAuditEventTx(ctx, tx, domain.AuditEvent{
+	return r.insertAuditEventTx(ctx, tx, domain.AuditEvent{
 		ID:         "",
 		EntityType: entityTransaction,
 		EntityID:   txID,
@@ -162,7 +153,7 @@ func (r *Repository) ApplyRules(ctx context.Context) (ledger.RuleApplyResult, er
 	var result ledger.RuleApplyResult
 
 	err := r.withTx(ctx, "apply rules", func(txCtx context.Context, tx *sql.Tx) error {
-		res, applyErr := applyRulesTx(txCtx, tx, "", nowUTC())
+		res, applyErr := r.applyRulesTx(txCtx, tx, "", nowUTC())
 		if applyErr != nil {
 			return applyErr
 		}
@@ -197,7 +188,7 @@ func (r *Repository) SaveCategorizationRule(
 	}
 
 	if rule.ID == "" {
-		rule.ID, err = domain.NewID()
+		rule.ID, err = r.newID()
 		if err != nil {
 			return fmt.Errorf("generate rule id: %w", err)
 		}
@@ -253,7 +244,7 @@ func (r *Repository) SaveMerchantGroup(
 	}
 
 	if group.ID == "" {
-		group.ID, err = domain.NewID()
+		group.ID, err = r.newID()
 		if err != nil {
 			return fmt.Errorf("generate merchant group id: %w", err)
 		}
@@ -298,25 +289,24 @@ WHERE id = ?`
 	return rec, nil
 }
 
-func applyFieldEditTx(
-	ctx context.Context,
-	tx *sql.Tx,
-	current domain.Transaction,
-	field, newValue, now string,
-) (string, error) {
+type transactionFieldEdit func(
+	ctx context.Context, tx *sql.Tx, current domain.Transaction, newValue, now string,
+) (string, error)
+
+func (r *Repository) selectFieldEdit(field string) (transactionFieldEdit, error) {
 	switch field {
 	case ledger.FieldDisplayDescription:
-		return editDisplayDescriptionTx(ctx, tx, current, newValue, now)
+		return editDisplayDescriptionTx, nil
 	case ledger.FieldAmountCents:
-		return editAmountCentsTx(ctx, tx, current, newValue, now)
+		return editAmountCentsTx, nil
 	case ledger.FieldFlowTypeName:
-		return editFlowTypeNameTx(ctx, tx, current, newValue, now)
+		return editFlowTypeNameTx, nil
 	case ledger.FieldBucketName:
-		return editBucketNameTx(ctx, tx, current, newValue, now)
+		return editBucketNameTx, nil
 	case ledger.FieldMerchantGroupName:
-		return editMerchantGroupNameTx(ctx, tx, current, newValue, now)
+		return r.editMerchantGroupNameTx, nil
 	default:
-		return "", fmt.Errorf("field %q: %w", field, ledger.ErrInvalidField)
+		return nil, fmt.Errorf("validate field: field %q: %w", field, ledger.ErrInvalidField)
 	}
 }
 
@@ -373,12 +363,12 @@ func editFlowTypeNameTx(
 	current domain.Transaction,
 	newValue, now string,
 ) (string, error) {
-	oldName, err := lookupNameByIDTx(ctx, tx, "flow_types", current.FlowTypeID)
+	oldName, err := lookupNameByIDTx(ctx, tx, flowTypeLookup, current.FlowTypeID)
 	if err != nil {
 		return "", err
 	}
 
-	newID, err := lookupIDByNameTx(ctx, tx, "flow_types", newValue)
+	newID, err := lookupIDByNameTx(ctx, tx, flowTypeLookup, newValue)
 	if err != nil {
 		return "", err
 	}
@@ -402,12 +392,12 @@ func editBucketNameTx(
 	current domain.Transaction,
 	newValue, now string,
 ) (string, error) {
-	oldName, err := lookupNameByIDTx(ctx, tx, "buckets", current.BucketID)
+	oldName, err := lookupNameByIDTx(ctx, tx, bucketLookup, current.BucketID)
 	if err != nil {
 		return "", err
 	}
 
-	newID, err := lookupIDByNameTx(ctx, tx, "buckets", newValue)
+	newID, err := lookupIDByNameTx(ctx, tx, bucketLookup, newValue)
 	if err != nil {
 		return "", err
 	}
@@ -425,7 +415,7 @@ func editBucketNameTx(
 	return oldName, nil
 }
 
-func editMerchantGroupNameTx(
+func (r *Repository) editMerchantGroupNameTx(
 	ctx context.Context,
 	tx *sql.Tx,
 	current domain.Transaction,
@@ -435,12 +425,12 @@ func editMerchantGroupNameTx(
 		return "", fmt.Errorf("merchant_group_name: %w", domain.ErrEmptyField)
 	}
 
-	oldName, err := lookupNameByIDTx(ctx, tx, "merchant_groups", current.MerchantGroupID)
+	oldName, err := lookupNameByIDTx(ctx, tx, merchantGroupLookup, current.MerchantGroupID)
 	if err != nil {
 		return "", err
 	}
 
-	newID, err := resolveOrCreateMerchantGroupTx(ctx, tx, newValue, current.BucketID)
+	newID, err := r.resolveOrCreateMerchantGroupTx(ctx, tx, newValue, current.BucketID)
 	if err != nil {
 		return "", err
 	}
@@ -458,7 +448,7 @@ func editMerchantGroupNameTx(
 	return oldName, nil
 }
 
-func applyRulesTx(
+func (r *Repository) applyRulesTx(
 	ctx context.Context,
 	tx *sql.Tx,
 	batchFilter string,
@@ -486,7 +476,7 @@ func applyRulesTx(
 			continue
 		}
 
-		updated, events, applyErr := applyRuleToTransactionTx(ctx, tx, item, matched, now)
+		updated, events, applyErr := r.applyRuleToTransactionTx(ctx, tx, item, matched, now)
 		if applyErr != nil {
 			return ledger.RuleApplyResult{}, applyErr
 		}
@@ -502,7 +492,7 @@ func applyRulesTx(
 
 func listEnabledRulesTx(ctx context.Context, tx *sql.Tx) ([]domain.CategorizationRule, error) {
 	const query = `
-SELECT id, priority, pattern, match_mode, flow_type_id, merchant_group_id, bucket_id, enabled
+SELECT id, priority, pattern, match_mode, flow_type_id, merchant_group_id, bucket_id
 FROM categorization_rules
 WHERE enabled = 1
 ORDER BY priority ASC, id ASC`
@@ -523,7 +513,6 @@ ORDER BY priority ASC, id ASC`
 			flowID   sql.NullString
 			groupID  sql.NullString
 			bucketID sql.NullString
-			enabled  int
 		)
 
 		if scanErr := rows.Scan(
@@ -534,7 +523,6 @@ ORDER BY priority ASC, id ASC`
 			&flowID,
 			&groupID,
 			&bucketID,
-			&enabled,
 		); scanErr != nil {
 			return nil, fmt.Errorf("scan categorization rule: %w", scanErr)
 		}
@@ -543,7 +531,7 @@ ORDER BY priority ASC, id ASC`
 		rule.FlowTypeID = flowID.String
 		rule.MerchantGroupID = groupID.String
 		rule.BucketID = bucketID.String
-		rule.Enabled = enabled == sqlBoolTrue
+		rule.Enabled = true
 		rules = append(rules, rule)
 	}
 
@@ -617,7 +605,7 @@ func firstMatchingRule(
 	return zero, false
 }
 
-func applyRuleToTransactionTx(
+func (r *Repository) applyRuleToTransactionTx(
 	ctx context.Context,
 	tx *sql.Tx,
 	item domain.Transaction,
@@ -645,7 +633,7 @@ func applyRuleToTransactionTx(
 
 	persisted := make([]domain.AuditEvent, 0, len(events))
 	for _, ev := range events {
-		saved, err := insertAuditEventTx(ctx, tx, ev)
+		saved, err := r.insertAuditEventTx(ctx, tx, ev)
 		if err != nil {
 			return false, nil, err
 		}
@@ -714,74 +702,82 @@ func newRuleAuditEvent(
 	}
 }
 
-func lookupIDByNameTx(ctx context.Context, tx *sql.Tx, table, name string) (string, error) {
-	var query string
+type categoryLookup struct {
+	table    string
+	idByName string
+	nameByID string
+}
 
-	switch table {
-	case "flow_types":
-		query = `SELECT id FROM flow_types WHERE LOWER(name) = LOWER(?)`
-	case "buckets":
-		query = `SELECT id FROM buckets WHERE LOWER(name) = LOWER(?)`
-	case "merchant_groups":
-		query = `SELECT id FROM merchant_groups WHERE LOWER(name) = LOWER(?)`
-	default:
-		return "", fmt.Errorf("unsupported lookup table %q: %w", table, domain.ErrInvalidEnum)
+var (
+	flowTypeLookup = categoryLookup{
+		table:    "flow_types",
+		idByName: "SELECT id FROM flow_types WHERE LOWER(name) = LOWER(?)",
+		nameByID: "SELECT name FROM flow_types WHERE id = ?",
 	}
+	bucketLookup = categoryLookup{
+		table:    "buckets",
+		idByName: "SELECT id FROM buckets WHERE LOWER(name) = LOWER(?)",
+		nameByID: "SELECT name FROM buckets WHERE id = ?",
+	}
+	merchantGroupLookup = categoryLookup{
+		table:    "merchant_groups",
+		idByName: "SELECT id FROM merchant_groups WHERE LOWER(name) = LOWER(?)",
+		nameByID: "SELECT name FROM merchant_groups WHERE id = ?",
+	}
+)
 
+func lookupIDByNameTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	lookup categoryLookup,
+	name string,
+) (string, error) {
 	var id string
 
-	err := tx.QueryRowContext(ctx, query, strings.TrimSpace(name)).Scan(&id)
+	err := tx.QueryRowContext(ctx, lookup.idByName, strings.TrimSpace(name)).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", fmt.Errorf("%s %q: %w", table, name, domain.ErrNotFound)
+		return "", fmt.Errorf("%s %q: %w", lookup.table, name, domain.ErrNotFound)
 	}
 
 	if err != nil {
-		return "", fmt.Errorf("lookup %s by name: %w", table, err)
+		return "", fmt.Errorf("lookup %s by name: %w", lookup.table, err)
 	}
 
 	return id, nil
 }
 
-func lookupNameByIDTx(ctx context.Context, tx *sql.Tx, table, id string) (string, error) {
+func lookupNameByIDTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	lookup categoryLookup,
+	id string,
+) (string, error) {
 	if strings.TrimSpace(id) == "" {
 		return "", nil
 	}
 
-	var query string
-
-	switch table {
-	case "flow_types":
-		query = `SELECT name FROM flow_types WHERE id = ?`
-	case "buckets":
-		query = `SELECT name FROM buckets WHERE id = ?`
-	case "merchant_groups":
-		query = `SELECT name FROM merchant_groups WHERE id = ?`
-	default:
-		return "", fmt.Errorf("unsupported lookup table %q: %w", table, domain.ErrInvalidEnum)
-	}
-
 	var name string
 
-	err := tx.QueryRowContext(ctx, query, id).Scan(&name)
+	err := tx.QueryRowContext(ctx, lookup.nameByID, id).Scan(&name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
 
 	if err != nil {
-		return "", fmt.Errorf("lookup %s name by id: %w", table, err)
+		return "", fmt.Errorf("lookup %s name by id: %w", lookup.table, err)
 	}
 
 	return name, nil
 }
 
-func resolveOrCreateMerchantGroupTx(
+func (r *Repository) resolveOrCreateMerchantGroupTx(
 	ctx context.Context,
 	tx *sql.Tx,
 	name, bucketID string,
 ) (string, error) {
 	trimmed := strings.TrimSpace(name)
 
-	existingID, err := lookupIDByNameTx(ctx, tx, "merchant_groups", trimmed)
+	existingID, err := lookupIDByNameTx(ctx, tx, merchantGroupLookup, trimmed)
 	if err == nil {
 		return existingID, nil
 	}
@@ -790,7 +786,7 @@ func resolveOrCreateMerchantGroupTx(
 		return "", err
 	}
 
-	id, err := domain.NewID()
+	id, err := r.newID()
 	if err != nil {
 		return "", fmt.Errorf("generate merchant group id: %w", err)
 	}
@@ -863,7 +859,7 @@ func resolveOptionalBucketIDTx(ctx context.Context, tx *sql.Tx, hint string) (st
 	return id, nil
 }
 
-func resolveOptionalMerchantGroupIDTx(
+func (r *Repository) resolveOptionalMerchantGroupIDTx(
 	ctx context.Context,
 	tx *sql.Tx,
 	hint, bucketID string,
@@ -889,5 +885,5 @@ func resolveOptionalMerchantGroupIDTx(
 		return "", fmt.Errorf("resolve merchant group %q: %w", trimmed, err)
 	}
 
-	return resolveOrCreateMerchantGroupTx(ctx, tx, trimmed, bucketID)
+	return r.resolveOrCreateMerchantGroupTx(ctx, tx, trimmed, bucketID)
 }

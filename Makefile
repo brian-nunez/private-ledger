@@ -7,8 +7,6 @@ GOVULNCHECK := $(TOOLS_DIR)/govulncheck
 DEADCODE := $(TOOLS_DIR)/deadcode
 GREMLINS := $(TOOLS_DIR)/gremlins
 FUZZTIME ?= 5s
-COVERAGE_MIN ?= 80
-MUTATION_PKGS := ./internal/domain ./internal/schema ./internal/verify ./internal/ingest/adaptors/jsonv1
 
 .PHONY: tools fmt fmt-check vet lint vuln deadcode test coverage test-fuzz test-mutation test-scripts tidy-check guardrail-check check
 
@@ -77,34 +75,47 @@ test:
 
 coverage:
 	@set -euo pipefail; \
-	if [ -n "$$(go list ./... 2>/dev/null)" ]; then \
-		tmp="$$(mktemp)"; \
-		trap 'rm -f "$$tmp"' EXIT; \
-		go test -race -coverprofile="$$tmp" ./...; \
-		go tool cover -func="$$tmp" | tail -n 1; \
-		total="$$(go tool cover -func="$$tmp" | awk '/^total:/ {gsub(/%/, "", $$3); print $$3}')"; \
-		echo "Total statement coverage: $${total}% (minimum: $(COVERAGE_MIN)%)"; \
-		awk -v t="$$total" -v m="$(COVERAGE_MIN)" 'BEGIN { exit (t + 0 < m + 0) ? 1 : 0 }'; \
-	else \
-		echo "No Go packages yet; skipping coverage."; \
-	fi
+	tmp="$$(mktemp -d)"; \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	go test -race -covermode=atomic -coverprofile="$$tmp/statements" ./...; \
+	go build -race -cover -covermode=atomic -coverpkg=./cmd/ledger -o "$$tmp/ledger" ./cmd/ledger; \
+	GOCOVERDIR="$$tmp" "$$tmp/ledger" --help > "$$tmp/help"; \
+	grep -Fx 'usage: ledger <command> [flags] [args]' "$$tmp/help" > /dev/null; \
+	go tool covdata textfmt -i="$$tmp" -o="$$tmp/cli"; \
+	tail -n +2 "$$tmp/cli" >> "$$tmp/statements"; \
+	go tool cover -func="$$tmp/statements" | tail -n 1; \
+	awk 'NR > 1 { hits[$$1] += $$3 } END { \
+		for (block in hits) if (hits[block] == 0) { print "Uncovered statement block: " block; missing++ } \
+		if (missing || !length(hits)) exit 1; \
+		print "100% statement coverage (race-enabled tests and CLI startup)" \
+	}' "$$tmp/statements"
 
 test-fuzz:
 	@set -euo pipefail; \
-	for pkg in $$(go list ./...); do \
-		fuzzers="$$(go test -list '^Fuzz' "$$pkg" | grep '^Fuzz' || true)"; \
+	packages="$$(go list ./...)"; \
+	tmp="$$(mktemp -d)"; \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	count=0; \
+	for pkg in $$packages; do \
+		fuzzers="$$(go test -list '^Fuzz' "$$pkg" | awk '/^Fuzz/ { print }')"; \
+		if [ -z "$$fuzzers" ]; then \
+			go test -run='^$$' -coverprofile="$$tmp/statements" "$$pkg"; \
+			awk -v pkg="$$pkg" 'NR > 1 && $$2 > 0 { \
+				print "Add a Fuzz target for " pkg > "/dev/stderr"; exit 1 \
+			}' "$$tmp/statements"; \
+		fi; \
 		for fuzz in $$fuzzers; do \
 			echo "Fuzzing $$pkg :: $$fuzz ($(FUZZTIME))"; \
 			go test -run='^$$' -fuzz="^$${fuzz}$$" -fuzztime="$(FUZZTIME)" "$$pkg"; \
+			count=$$((count + 1)); \
 		done; \
-	done
+	done; \
+	if [ "$$count" -eq 0 ]; then echo "No fuzz targets found" >&2; exit 1; fi; \
+	echo "Ran $$count fuzz targets"
 
 test-mutation: tools
-	@set -euo pipefail; \
-	for pkg in $(MUTATION_PKGS); do \
-		echo "Mutation testing $$pkg"; \
-		"$(GREMLINS)" unleash --threshold-efficacy=100 --threshold-mcover=100 "$$pkg"; \
-	done
+	@"$(GREMLINS)" unleash --threshold-efficacy=100 --threshold-mcover=100 \
+		--fail-on=timed-out,errored --output-statuses=lctre
 
 test-scripts:
 	./scripts/guardrail-check_test.sh

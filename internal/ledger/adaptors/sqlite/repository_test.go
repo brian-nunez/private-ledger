@@ -421,21 +421,7 @@ func TestRollbackStatementRecomputesAccountBalance(t *testing.T) {
 		RateType:     domain.RateTypeAPY,
 	}
 
-	stageAndVerify := func(batchID, sha string) {
-		t.Helper()
-		stageBatchHelper(t, repo, batchID, sha)
-
-		if err := repo.UpdateBatchState(
-			ctx,
-			batchID,
-			domain.BatchStateVerified,
-			`{"to_add":1}`,
-		); err != nil {
-			t.Fatalf("UpdateBatchState(%s): %v", batchID, err)
-		}
-	}
-
-	stageAndVerify("batch-oct", "sha-oct")
+	stageAndVerifyBatchHelper(t, repo, "batch-oct", "sha-oct")
 
 	if _, _, err := repo.CommitStatement(ctx, "batch-oct", acct, domain.Statement{
 		PeriodStart:    mustDate(t, "2026-10-01"),
@@ -447,7 +433,7 @@ func TestRollbackStatementRecomputesAccountBalance(t *testing.T) {
 		t.Fatalf("CommitStatement oct: %v", err)
 	}
 
-	stageAndVerify("batch-nov", "sha-nov")
+	stageAndVerifyBatchHelper(t, repo, "batch-nov", "sha-nov")
 
 	if _, _, err := repo.CommitStatement(ctx, "batch-nov", acct, domain.Statement{
 		PeriodStart:    mustDate(t, "2026-11-01"),
