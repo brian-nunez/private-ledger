@@ -8,10 +8,12 @@ VERSION_FILE="${TOOLS_DIR}/.versions"
 GOLANGCI_LINT_VERSION="2.16.0"
 GOVULNCHECK_VERSION="v1.10.0"
 DEADCODE_VERSION="v0.54.0"
+GREMLINS_VERSION="v0.8.0"
 
 EXPECTED_VERSIONS="golangci-lint=${GOLANGCI_LINT_VERSION}
 govulncheck=${GOVULNCHECK_VERSION}
-deadcode=${DEADCODE_VERSION}"
+deadcode=${DEADCODE_VERSION}
+gremlins=${GREMLINS_VERSION}"
 
 mkdir -p "${TOOLS_DIR}"
 
@@ -19,7 +21,8 @@ if [[ -f "${VERSION_FILE}" ]] \
   && [[ "$(cat "${VERSION_FILE}")" == "${EXPECTED_VERSIONS}" ]] \
   && [[ -x "${TOOLS_DIR}/golangci-lint" ]] \
   && [[ -x "${TOOLS_DIR}/govulncheck" ]] \
-  && [[ -x "${TOOLS_DIR}/deadcode" ]]; then
+  && [[ -x "${TOOLS_DIR}/deadcode" ]] \
+  && [[ -x "${TOOLS_DIR}/gremlins" ]]; then
   echo "Pinned tools already installed in ${TOOLS_DIR}."
   exit 0
 fi
@@ -100,6 +103,9 @@ GOBIN="${TOOLS_DIR}" go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK
 
 echo "Installing deadcode ${DEADCODE_VERSION}..."
 GOBIN="${TOOLS_DIR}" go install "golang.org/x/tools/cmd/deadcode@${DEADCODE_VERSION}"
+
+echo "Installing gremlins ${GREMLINS_VERSION}..."
+GOBIN="${TOOLS_DIR}" go install "github.com/go-gremlins/gremlins/cmd/gremlins@${GREMLINS_VERSION}"
 
 printf '%s\n' "${EXPECTED_VERSIONS}" > "${VERSION_FILE}"
 echo "Installed pinned tools into ${TOOLS_DIR}."

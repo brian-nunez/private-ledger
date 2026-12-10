@@ -5,8 +5,11 @@ TOOLS_DIR := $(CURDIR)/.tools
 GOLANGCI_LINT := $(TOOLS_DIR)/golangci-lint
 GOVULNCHECK := $(TOOLS_DIR)/govulncheck
 DEADCODE := $(TOOLS_DIR)/deadcode
+GREMLINS := $(TOOLS_DIR)/gremlins
+FUZZTIME ?= 5s
+MUTATION_PKGS := ./internal/domain ./internal/schema ./internal/verify ./internal/ingest/adaptors/jsonv1
 
-.PHONY: tools fmt fmt-check vet lint vuln deadcode test test-scripts tidy-check guardrail-check check
+.PHONY: tools fmt fmt-check vet lint vuln deadcode test test-fuzz test-mutation test-scripts tidy-check guardrail-check check
 
 tools:
 	./scripts/tools.sh
@@ -70,6 +73,23 @@ test:
 	else \
 		echo "No Go packages yet; skipping test."; \
 	fi
+
+test-fuzz:
+	@set -euo pipefail; \
+	for pkg in $$(go list ./...); do \
+		fuzzers="$$(go test -list '^Fuzz' "$$pkg" | grep '^Fuzz' || true)"; \
+		for fuzz in $$fuzzers; do \
+			echo "Fuzzing $$pkg :: $$fuzz ($(FUZZTIME))"; \
+			go test -run='^$$' -fuzz="^$${fuzz}$$" -fuzztime="$(FUZZTIME)" "$$pkg"; \
+		done; \
+	done
+
+test-mutation: tools
+	@set -euo pipefail; \
+	for pkg in $(MUTATION_PKGS); do \
+		echo "Mutation testing $$pkg"; \
+		"$(GREMLINS)" unleash --threshold-efficacy=80 "$$pkg"; \
+	done
 
 test-scripts:
 	./scripts/guardrail-check_test.sh

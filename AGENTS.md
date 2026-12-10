@@ -21,7 +21,7 @@ Imports flow strictly downward per `docs/data-architecture.md`; cycles and core-
 
 Run `make tools` once to install pinned binaries into `.tools/` before running checks.
 
-- `make tools` — install pinned `golangci-lint`, `govulncheck`, and `deadcode` into `.tools/`
+- `make tools` — install pinned `golangci-lint`, `govulncheck`, `deadcode`, and `gremlins` into `.tools/`
 - `make fmt` — format Go sources with pinned `golangci-lint fmt` and auto-fix lint issues
 - `make fmt-check` — fail if any Go file is unformatted
 - `make vet` — run `go vet ./...`
@@ -29,6 +29,8 @@ Run `make tools` once to install pinned binaries into `.tools/` before running c
 - `make vuln` — run pinned `govulncheck ./...`
 - `make deadcode` — fail if pinned `deadcode -test ./...` finds unreachable functions
 - `make test` — run `go test -race ./...`
+- `make test-fuzz` — run active Go fuzzing across all `Fuzz*` targets (`FUZZTIME=5s` default)
+- `make test-mutation` — run pinned `gremlins` mutation testing across core packages (`>=80%` efficacy)
 - `make test-scripts` — run guardrail script self-tests (`scripts/guardrail-check_test.sh`)
 - `make tidy-check` — verify `go.mod` / `go.sum` are tidy (`go mod tidy -diff`)
 - `make guardrail-check` — audit git diff for protected guardrail edits, `//nolint`, and `t.Skip`
