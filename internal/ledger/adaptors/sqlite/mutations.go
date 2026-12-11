@@ -206,6 +206,12 @@ func (r *Repository) SaveCategorizationRule(
 		return fmt.Errorf("rule pattern: %w", domain.ErrEmptyField)
 	}
 
+	if strings.TrimSpace(rule.FlowTypeID) == "" &&
+		strings.TrimSpace(rule.MerchantGroupID) == "" &&
+		strings.TrimSpace(rule.BucketID) == "" {
+		return fmt.Errorf("rule requires at least one target field: %w", domain.ErrEmptyField)
+	}
+
 	if rule.ID == "" {
 		rule.ID, err = r.newID()
 		if err != nil {

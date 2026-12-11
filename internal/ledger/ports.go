@@ -168,6 +168,41 @@ type PayStubRepository interface {
 	) (domain.AuditEvent, error)
 }
 
+// TaxonomyRepository provides audited CRUD for flow types, buckets, and
+// merchant groups with preset and referential-integrity delete guards.
+type TaxonomyRepository interface {
+	ListFlowTypes(ctx context.Context) ([]domain.FlowType, error)
+	SaveFlowType(
+		ctx context.Context,
+		ft domain.FlowType,
+		reason string,
+	) (domain.FlowType, domain.AuditEvent, error)
+	DeleteFlowType(ctx context.Context, id, reason string) (domain.AuditEvent, error)
+	ListBuckets(ctx context.Context) ([]domain.Bucket, error)
+	SaveBucket(
+		ctx context.Context,
+		b domain.Bucket,
+		reason string,
+	) (domain.Bucket, domain.AuditEvent, error)
+	DeleteBucket(ctx context.Context, id, reason string) (domain.AuditEvent, error)
+	ListMerchantGroups(ctx context.Context) ([]domain.MerchantGroup, error)
+	DeleteMerchantGroup(ctx context.Context, id, reason string) (domain.AuditEvent, error)
+}
+
+// RuleRepository provides categorization rule listing, deletion, and
+// rule-from-transaction creation.
+type RuleRepository interface {
+	ListCategorizationRules(ctx context.Context) ([]domain.CategorizationRule, error)
+	DeleteCategorizationRule(ctx context.Context, id, reason string) (domain.AuditEvent, error)
+	CreateRuleFromTransaction(
+		ctx context.Context,
+		txID, pattern string,
+		mode domain.MatchMode,
+		priority int,
+		reason string,
+	) (domain.CategorizationRule, domain.AuditEvent, error)
+}
+
 // MutationRepository performs atomic canonical ledger mutations and audit
 // logging.
 type MutationRepository interface {

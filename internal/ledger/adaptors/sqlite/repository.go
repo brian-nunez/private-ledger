@@ -34,6 +34,7 @@ const (
 	sqlBoolFalse       = 0
 	overrideResetOld   = "overridden"
 	overrideResetNew   = "reset"
+	auditValueDeleted  = "deleted"
 	txOccKeySeparator  = "\x00"
 	defaultSummaryJSON = "{}"
 )

@@ -368,7 +368,7 @@ func (r *Repository) deleteSnapshotCreatedAccountTx(
 		EntityID:   ch.accountID,
 		FieldName:  "account",
 		OldValue:   domain.Money(ch.newBalance).Format(),
-		NewValue:   "deleted",
+		NewValue:   auditValueDeleted,
 		Reason:     "snapshot batch rollback",
 		Source:     domain.AuditSourceRollback,
 		BatchID:    batchID,

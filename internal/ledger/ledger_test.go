@@ -174,6 +174,67 @@ func (s *stubRepo) ResetPayStubOverride(
 	return s.resetEvent, s.err
 }
 
+func (s *stubRepo) ListFlowTypes(_ context.Context) ([]domain.FlowType, error) {
+	return nil, s.err
+}
+
+func (s *stubRepo) SaveFlowType(
+	_ context.Context,
+	ft domain.FlowType,
+	_ string,
+) (domain.FlowType, domain.AuditEvent, error) {
+	return ft, s.editEvent, s.err
+}
+
+func (s *stubRepo) DeleteFlowType(_ context.Context, _, _ string) (domain.AuditEvent, error) {
+	return s.editEvent, s.err
+}
+
+func (s *stubRepo) ListBuckets(_ context.Context) ([]domain.Bucket, error) {
+	return nil, s.err
+}
+
+func (s *stubRepo) SaveBucket(
+	_ context.Context,
+	b domain.Bucket,
+	_ string,
+) (domain.Bucket, domain.AuditEvent, error) {
+	return b, s.editEvent, s.err
+}
+
+func (s *stubRepo) DeleteBucket(_ context.Context, _, _ string) (domain.AuditEvent, error) {
+	return s.editEvent, s.err
+}
+
+func (s *stubRepo) ListMerchantGroups(_ context.Context) ([]domain.MerchantGroup, error) {
+	return nil, s.err
+}
+
+func (s *stubRepo) DeleteMerchantGroup(_ context.Context, _, _ string) (domain.AuditEvent, error) {
+	return s.editEvent, s.err
+}
+
+func (s *stubRepo) ListCategorizationRules(_ context.Context) ([]domain.CategorizationRule, error) {
+	return nil, s.err
+}
+
+func (s *stubRepo) DeleteCategorizationRule(
+	_ context.Context,
+	_, _ string,
+) (domain.AuditEvent, error) {
+	return s.editEvent, s.err
+}
+
+func (s *stubRepo) CreateRuleFromTransaction(
+	_ context.Context,
+	_, _ string,
+	_ domain.MatchMode,
+	_ int,
+	_ string,
+) (domain.CategorizationRule, domain.AuditEvent, error) {
+	return domain.CategorizationRule{}, s.editEvent, s.err
+}
+
 func (s *stubRepo) EditTransactionField(
 	_ context.Context,
 	_, _, _, _ string,
@@ -828,5 +889,144 @@ func TestServicePayStubRepositoryErrors(t *testing.T) {
 		boom,
 	) {
 		t.Errorf("ResetPayStubOverride err = %v", err)
+	}
+}
+
+func TestServiceTaxonomyAndRulesSuccess(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	okRepo := &stubRepo{editEvent: domain.AuditEvent{ID: "ev-tax"}}
+
+	svc, err := ledger.NewServiceBuilder().
+		WithReader(okRepo).
+		WithWriter(okRepo).
+		WithTaxonomy(okRepo).
+		WithRules(okRepo).
+		Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err = svc.ListFlowTypes(ctx); err != nil {
+		t.Errorf("ListFlowTypes: %v", err)
+	}
+
+	if _, _, err = svc.SaveFlowType(
+		ctx,
+		domain.FlowType{Name: "X", Behavior: domain.FlowBehaviorSpending},
+		"r",
+	); err != nil {
+		t.Errorf("SaveFlowType: %v", err)
+	}
+
+	if _, err = svc.DeleteFlowType(ctx, "ft1", "r"); err != nil {
+		t.Errorf("DeleteFlowType: %v", err)
+	}
+
+	if _, err = svc.ListBuckets(ctx); err != nil {
+		t.Errorf("ListBuckets: %v", err)
+	}
+
+	if _, _, err = svc.SaveBucket(ctx, domain.Bucket{Name: "B"}, "r"); err != nil {
+		t.Errorf("SaveBucket: %v", err)
+	}
+
+	if _, err = svc.DeleteBucket(ctx, "b1", "r"); err != nil {
+		t.Errorf("DeleteBucket: %v", err)
+	}
+
+	if _, err = svc.ListMerchantGroups(ctx); err != nil {
+		t.Errorf("ListMerchantGroups: %v", err)
+	}
+
+	if _, err = svc.DeleteMerchantGroup(ctx, "mg1", "r"); err != nil {
+		t.Errorf("DeleteMerchantGroup: %v", err)
+	}
+
+	if _, err = svc.ListCategorizationRules(ctx); err != nil {
+		t.Errorf("ListCategorizationRules: %v", err)
+	}
+
+	if _, err = svc.DeleteCategorizationRule(ctx, "r1", "r"); err != nil {
+		t.Errorf("DeleteCategorizationRule: %v", err)
+	}
+
+	if _, _, err = svc.CreateRuleFromTransaction(
+		ctx,
+		"tx1",
+		"coffee",
+		domain.MatchModeContains,
+		10,
+		"r",
+	); err != nil {
+		t.Errorf("CreateRuleFromTransaction: %v", err)
+	}
+}
+
+func TestServiceTaxonomyAndRulesErrors(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	boom := errors.New("taxonomy error")
+	errRepo := &stubRepo{err: boom}
+
+	svc, err := ledger.NewServiceBuilder().WithReader(errRepo).WithWriter(errRepo).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err = svc.ListFlowTypes(ctx); !errors.Is(err, boom) {
+		t.Errorf("ListFlowTypes: %v", err)
+	}
+
+	if _, _, err = svc.SaveFlowType(ctx, domain.FlowType{}, "r"); !errors.Is(err, boom) {
+		t.Errorf("SaveFlowType: %v", err)
+	}
+
+	if _, err = svc.DeleteFlowType(ctx, "ft1", "r"); !errors.Is(err, boom) {
+		t.Errorf("DeleteFlowType: %v", err)
+	}
+
+	if _, err = svc.ListBuckets(ctx); !errors.Is(err, boom) {
+		t.Errorf("ListBuckets: %v", err)
+	}
+
+	if _, _, err = svc.SaveBucket(ctx, domain.Bucket{}, "r"); !errors.Is(err, boom) {
+		t.Errorf("SaveBucket: %v", err)
+	}
+
+	if _, err = svc.DeleteBucket(ctx, "b1", "r"); !errors.Is(err, boom) {
+		t.Errorf("DeleteBucket: %v", err)
+	}
+
+	if _, err = svc.ListMerchantGroups(ctx); !errors.Is(err, boom) {
+		t.Errorf("ListMerchantGroups: %v", err)
+	}
+
+	if _, err = svc.DeleteMerchantGroup(ctx, "mg1", "r"); !errors.Is(err, boom) {
+		t.Errorf("DeleteMerchantGroup: %v", err)
+	}
+
+	if _, err = svc.ListCategorizationRules(ctx); !errors.Is(err, boom) {
+		t.Errorf("ListCategorizationRules: %v", err)
+	}
+
+	if _, err = svc.DeleteCategorizationRule(ctx, "r1", "r"); !errors.Is(err, boom) {
+		t.Errorf("DeleteCategorizationRule: %v", err)
+	}
+
+	if _, _, err = svc.CreateRuleFromTransaction(
+		ctx,
+		"tx1",
+		"p",
+		domain.MatchModeContains,
+		10,
+		"r",
+	); !errors.Is(
+		err,
+		boom,
+	) {
+		t.Errorf("CreateRuleFromTransaction: %v", err)
 	}
 }

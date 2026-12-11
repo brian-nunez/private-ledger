@@ -650,7 +650,7 @@ func (r *Repository) deleteAccountRateScheduleTx(
 		EntityID:   fmt.Sprintf("%s:%04d-%02d", accountID, year, month),
 		FieldName:  "rate_schedule",
 		OldValue:   "present",
-		NewValue:   "deleted",
+		NewValue:   auditValueDeleted,
 		Reason:     reason,
 		Source:     domain.AuditSourceManual,
 		BatchID:    "",

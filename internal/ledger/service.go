@@ -15,6 +15,8 @@ type ServiceBuilder struct {
 	writer    MutationRepository
 	accounts  AccountRepository
 	payStubs  PayStubRepository
+	taxonomy  TaxonomyRepository
+	rules     RuleRepository
 	observers []AuditObserver
 }
 
@@ -25,6 +27,8 @@ type Service struct {
 	writer    MutationRepository
 	accounts  AccountRepository
 	payStubs  PayStubRepository
+	taxonomy  TaxonomyRepository
+	rules     RuleRepository
 	mu        sync.RWMutex
 	observers []AuditObserver
 }
@@ -36,6 +40,8 @@ func NewServiceBuilder() *ServiceBuilder {
 		writer:    nil,
 		accounts:  nil,
 		payStubs:  nil,
+		taxonomy:  nil,
+		rules:     nil,
 		observers: nil,
 	}
 }
@@ -64,6 +70,20 @@ func (b *ServiceBuilder) WithAccounts(accounts AccountRepository) *ServiceBuilde
 // WithPayStubs sets the PayStubRepository used for pay-stub queries and edits.
 func (b *ServiceBuilder) WithPayStubs(payStubs PayStubRepository) *ServiceBuilder {
 	b.payStubs = payStubs
+
+	return b
+}
+
+// WithTaxonomy sets the TaxonomyRepository used for flow-type, bucket, and group operations.
+func (b *ServiceBuilder) WithTaxonomy(taxonomy TaxonomyRepository) *ServiceBuilder {
+	b.taxonomy = taxonomy
+
+	return b
+}
+
+// WithRules sets the RuleRepository used for categorization rule listing and deletion.
+func (b *ServiceBuilder) WithRules(rules RuleRepository) *ServiceBuilder {
+	b.rules = rules
 
 	return b
 }
@@ -101,11 +121,27 @@ func (b *ServiceBuilder) Build() (*Service, error) {
 		}
 	}
 
+	taxonomy := b.taxonomy
+	if taxonomy == nil {
+		if inferred, ok := b.writer.(TaxonomyRepository); ok {
+			taxonomy = inferred
+		}
+	}
+
+	rules := b.rules
+	if rules == nil {
+		if inferred, ok := b.writer.(RuleRepository); ok {
+			rules = inferred
+		}
+	}
+
 	return &Service{
 		reader:    b.reader,
 		writer:    b.writer,
 		accounts:  accounts,
 		payStubs:  payStubs,
+		taxonomy:  taxonomy,
+		rules:     rules,
 		mu:        sync.RWMutex{},
 		observers: slices.Clone(b.observers),
 	}, nil
@@ -588,4 +624,158 @@ func (s *Service) notify(event domain.AuditEvent) {
 	for _, observer := range observers {
 		observer.OnAuditEvent(event)
 	}
+}
+
+// ListFlowTypes returns all flow types ordered by name.
+func (s *Service) ListFlowTypes(ctx context.Context) ([]domain.FlowType, error) {
+	items, err := s.taxonomy.ListFlowTypes(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list flow types: %w", err)
+	}
+
+	return items, nil
+}
+
+// SaveFlowType persists a custom flow type and notifies AuditObservers.
+func (s *Service) SaveFlowType(
+	ctx context.Context,
+	ft domain.FlowType,
+	reason string,
+) (domain.FlowType, domain.AuditEvent, error) {
+	saved, ev, err := s.taxonomy.SaveFlowType(ctx, ft, reason)
+	if err != nil {
+		return domain.FlowType{}, domain.AuditEvent{}, fmt.Errorf("save flow type: %w", err)
+	}
+
+	s.notify(ev)
+
+	return saved, ev, nil
+}
+
+// DeleteFlowType removes an unused custom flow type and notifies AuditObservers.
+func (s *Service) DeleteFlowType(
+	ctx context.Context,
+	id, reason string,
+) (domain.AuditEvent, error) {
+	ev, err := s.taxonomy.DeleteFlowType(ctx, id, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf("delete flow type %q: %w", id, err)
+	}
+
+	s.notify(ev)
+
+	return ev, nil
+}
+
+// ListBuckets returns all buckets ordered by name.
+func (s *Service) ListBuckets(ctx context.Context) ([]domain.Bucket, error) {
+	items, err := s.taxonomy.ListBuckets(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list buckets: %w", err)
+	}
+
+	return items, nil
+}
+
+// SaveBucket persists a custom bucket and notifies AuditObservers.
+func (s *Service) SaveBucket(
+	ctx context.Context,
+	b domain.Bucket,
+	reason string,
+) (domain.Bucket, domain.AuditEvent, error) {
+	saved, ev, err := s.taxonomy.SaveBucket(ctx, b, reason)
+	if err != nil {
+		return domain.Bucket{}, domain.AuditEvent{}, fmt.Errorf("save bucket: %w", err)
+	}
+
+	s.notify(ev)
+
+	return saved, ev, nil
+}
+
+// DeleteBucket removes an unused custom bucket and notifies AuditObservers.
+func (s *Service) DeleteBucket(ctx context.Context, id, reason string) (domain.AuditEvent, error) {
+	ev, err := s.taxonomy.DeleteBucket(ctx, id, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf("delete bucket %q: %w", id, err)
+	}
+
+	s.notify(ev)
+
+	return ev, nil
+}
+
+// ListMerchantGroups returns all merchant groups ordered by name.
+func (s *Service) ListMerchantGroups(ctx context.Context) ([]domain.MerchantGroup, error) {
+	items, err := s.taxonomy.ListMerchantGroups(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list merchant groups: %w", err)
+	}
+
+	return items, nil
+}
+
+// DeleteMerchantGroup removes an unused merchant group and notifies AuditObservers.
+func (s *Service) DeleteMerchantGroup(
+	ctx context.Context,
+	id, reason string,
+) (domain.AuditEvent, error) {
+	ev, err := s.taxonomy.DeleteMerchantGroup(ctx, id, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf("delete merchant group %q: %w", id, err)
+	}
+
+	s.notify(ev)
+
+	return ev, nil
+}
+
+// ListCategorizationRules returns all categorization rules ordered by priority ASC, id ASC.
+func (s *Service) ListCategorizationRules(
+	ctx context.Context,
+) ([]domain.CategorizationRule, error) {
+	items, err := s.rules.ListCategorizationRules(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list categorization rules: %w", err)
+	}
+
+	return items, nil
+}
+
+// DeleteCategorizationRule deletes a categorization rule and notifies AuditObservers.
+func (s *Service) DeleteCategorizationRule(
+	ctx context.Context,
+	id, reason string,
+) (domain.AuditEvent, error) {
+	ev, err := s.rules.DeleteCategorizationRule(ctx, id, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf("delete categorization rule %q: %w", id, err)
+	}
+
+	s.notify(ev)
+
+	return ev, nil
+}
+
+// CreateRuleFromTransaction creates a categorization rule copying a
+// transaction's taxonomy assignments and notifies AuditObservers.
+func (s *Service) CreateRuleFromTransaction(
+	ctx context.Context,
+	txID, pattern string,
+	mode domain.MatchMode,
+	priority int,
+	reason string,
+) (domain.CategorizationRule, domain.AuditEvent, error) {
+	rule, ev, err := s.rules.CreateRuleFromTransaction(ctx, txID, pattern, mode, priority, reason)
+	if err != nil {
+		return domain.CategorizationRule{}, domain.AuditEvent{}, fmt.Errorf(
+			"create rule from transaction %q: %w",
+			txID,
+			err,
+		)
+	}
+
+	s.notify(ev)
+
+	return rule, ev, nil
 }
