@@ -102,6 +102,7 @@ func allowedPackageImports() map[string][]string {
 			"internal/ingest/adaptors/csv",
 		},
 		"internal/ledger": {"internal/domain"},
+		"internal/export": {"internal/domain", "internal/ledger"},
 		"internal/ledger/adaptors/sqlite": {
 			"internal/domain",
 			"internal/ledger",
@@ -117,6 +118,7 @@ func allowedPackageImports() map[string][]string {
 			"internal/ingest/adaptors/csv",
 			"internal/ledger",
 			"internal/ledger/adaptors/sqlite",
+			"internal/export",
 			"internal/storage/sqlitevault",
 		},
 		"cmd/ledger": {

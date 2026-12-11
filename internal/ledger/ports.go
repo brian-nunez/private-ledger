@@ -254,6 +254,30 @@ type ReplayArtifactReader interface {
 	ListCommittedBatchesWithArtifacts(ctx context.Context) ([]CommittedBatchArtifact, error)
 }
 
+// VaultSnapshot holds a complete, deterministically ordered read-only copy of
+// every canonical table (and optionally Layer 1 raw_artifacts) for lossless export.
+type VaultSnapshot struct {
+	Accounts             []domain.Account
+	AccountRateSchedules []domain.AccountRateSchedule
+	Statements           []domain.Statement
+	Transactions         []domain.Transaction
+	PayStubs             []domain.PayStub
+	IncomeBaselines      []domain.IncomeBaseline
+	MonthlyIncomePeriods []domain.MonthlyIncomePeriod
+	FlowTypes            []domain.FlowType
+	Buckets              []domain.Bucket
+	MerchantGroups       []domain.MerchantGroup
+	CategorizationRules  []domain.CategorizationRule
+	ImportBatches        []domain.ImportBatch
+	AuditEvents          []domain.AuditEvent
+	RawArtifacts         []domain.RawArtifact
+}
+
+// ExportSnapshotReader loads a consistent read-only VaultSnapshot for lossless export.
+type ExportSnapshotReader interface {
+	ReadVaultSnapshot(ctx context.Context, includeRawArtifacts bool) (VaultSnapshot, error)
+}
+
 // MutationRepository performs atomic canonical ledger mutations and audit
 // logging.
 type MutationRepository interface {
