@@ -287,7 +287,7 @@ func (r *Repository) CommitAccountSnapshot(
 		now := nowUTC()
 
 		for _, acct := range accounts {
-			if err := r.upsertSnapshotAccountTx(txCtx, tx, acct, now); err != nil {
+			if err := r.upsertSnapshotAccountTx(txCtx, tx, batchID, acct, now); err != nil {
 				return err
 			}
 
@@ -356,10 +356,7 @@ func (r *Repository) rollbackBatchTx(
 	}
 
 	if isSnapshot {
-		return domain.AuditEvent{}, fmt.Errorf(
-			"account_snapshot batches cannot be rolled back automatically: %w",
-			domain.ErrInvalidTransition,
-		)
+		return r.rollbackAccountSnapshotTx(ctx, tx, batchID, force)
 	}
 
 	if !force {
@@ -549,6 +546,7 @@ INSERT INTO accounts (
 func (r *Repository) upsertSnapshotAccountTx(
 	ctx context.Context,
 	tx *sql.Tx,
+	batchID string,
 	acct domain.Account,
 	now string,
 ) error {
@@ -564,11 +562,35 @@ func (r *Repository) upsertSnapshotAccountTx(
 	}
 
 	if !found {
-		_, err = r.insertAccountTx(ctx, tx, acct, nil, now)
+		createdID, insertErr := r.insertAccountTx(ctx, tx, acct, nil, now)
+		if insertErr != nil {
+			return insertErr
+		}
 
+		return r.recordSnapshotCreatedTx(ctx, tx, batchID, createdID, acct.CurrentBalance, now)
+	}
+
+	if err = r.recordSnapshotUpdatedTx(
+		ctx,
+		tx,
+		batchID,
+		existingID,
+		acct.CurrentBalance,
+		now,
+	); err != nil {
 		return err
 	}
 
+	return updateSnapshotAccountRowTx(ctx, tx, existingID, acct, now)
+}
+
+func updateSnapshotAccountRowTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	accountID string,
+	acct domain.Account,
+	now string,
+) error {
 	const query = `
 UPDATE accounts
 SET account_group = ?, tax_bucket = ?, rate_type = ?,
@@ -576,7 +598,7 @@ SET account_group = ?, tax_bucket = ?, rate_type = ?,
     monthly_contrib_cents = ?, current_balance_cents = ?, updated_at = ?
 WHERE id = ?`
 
-	if _, err = tx.ExecContext(
+	if _, err := tx.ExecContext(
 		ctx,
 		query,
 		string(acct.AccountGroup),
@@ -587,7 +609,7 @@ WHERE id = ?`
 		int64(acct.MonthlyContrib),
 		int64(acct.CurrentBalance),
 		now,
-		existingID,
+		accountID,
 	); err != nil {
 		return fmt.Errorf("update snapshot account: %w", err)
 	}

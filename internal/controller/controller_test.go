@@ -489,7 +489,7 @@ func TestControllerBackupAndDefaultBackupDir(t *testing.T) {
 		t.Fatalf("Backup failed: %v", err)
 	}
 
-	if backupRes.Path != backupPath || backupRes.SchemaVersion != 1 {
+	if backupRes.Path != backupPath || backupRes.SchemaVersion != 2 {
 		t.Fatalf("unexpected BackupResult: %+v", backupRes)
 	}
 
