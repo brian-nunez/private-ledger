@@ -188,3 +188,11 @@ type AuditEvent struct {
 	BatchID    string
 	CreatedAt  string
 }
+
+// ContributionCap defines one annual cap for a named account contribution.
+type ContributionCap struct {
+	Year      int
+	Label     string
+	AccountID string
+	AnnualCap Money
+}

@@ -265,6 +265,7 @@ type ReplayArtifactReader interface {
 // every canonical table (and optionally Layer 1 raw_artifacts) for lossless export.
 type VaultSnapshot struct {
 	Accounts             []domain.Account
+	ContributionCaps     []domain.ContributionCap
 	AccountRateSchedules []domain.AccountRateSchedule
 	Statements           []domain.Statement
 	Transactions         []domain.Transaction
@@ -411,4 +412,13 @@ type OverviewSnapshot struct {
 // OverviewReader reads a consistent view of records needed by overview analytics.
 type OverviewReader interface {
 	ReadOverviewSnapshot(ctx context.Context) (OverviewSnapshot, error)
+}
+
+// ContributionCapWriter atomically saves a limitConfig and its audit event.
+type ContributionCapWriter interface {
+	SaveContributionCap(
+		ctx context.Context,
+		limitConfig domain.ContributionCap,
+		reason string,
+	) (domain.AuditEvent, error)
 }

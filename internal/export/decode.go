@@ -75,6 +75,7 @@ func bundleV1ToSnapshot(b BundleV1) (ledger.VaultSnapshot, error) {
 
 	snap := ledger.VaultSnapshot{
 		Accounts:             accountsFromDTO(b.Accounts, p),
+		ContributionCaps:     contributionCapsFromDTO(b.ContributionCaps, p),
 		AccountRateSchedules: rateSchedulesFromDTO(b.AccountRateSchedules, p),
 		Statements:           statementsFromDTO(b.Statements, p),
 		Transactions:         transactionsFromDTO(b.Transactions, p),
@@ -375,6 +376,22 @@ func rawArtifactsFromDTO(in []RawArtifactDTO) []domain.RawArtifact {
 			RawBytes:         slices.Clone(a.RawBytes),
 			ProfileJSON:      a.ProfileJSON,
 			CreatedAt:        a.CreatedAt,
+		})
+	}
+
+	return out
+}
+
+func contributionCapsFromDTO(in []ContributionCapDTO, p *parseAcc) []domain.ContributionCap {
+	out := make([]domain.ContributionCap, 0, len(in))
+	for _, limitConfig := range in {
+		annual := p.money(limitConfig.AnnualCap)
+		p.checkEnum(annual >= 0, "annual cap", limitConfig.AnnualCap)
+		out = append(out, domain.ContributionCap{
+			Year:      limitConfig.Year,
+			Label:     limitConfig.Label,
+			AccountID: limitConfig.AccountID,
+			AnnualCap: annual,
 		})
 	}
 

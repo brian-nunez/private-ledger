@@ -47,6 +47,7 @@ type Controller struct {
 	pipeline        *ingest.Pipeline
 	ledger          *ledger.Service
 	overviewReader  ledger.OverviewReader
+	capWriter       ledger.ContributionCapWriter
 	snapshotDecoder adaptors.Decoder
 	auditObservers  []ledger.AuditObserver
 	extraDecoders   []adaptors.Decoder
@@ -306,6 +307,7 @@ func (b *Builder) wireController(
 		pipeline:        pipeline,
 		ledger:          svc,
 		overviewReader:  repo,
+		capWriter:       repo,
 		snapshotDecoder: decoder,
 		auditObservers:  auditObservers,
 		extraDecoders:   slices.Clone(b.extraDecoders),
