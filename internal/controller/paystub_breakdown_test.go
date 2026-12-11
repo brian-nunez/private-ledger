@@ -2,6 +2,8 @@ package controller_test
 
 import (
 	"errors"
+	"math"
+	"path/filepath"
 	"testing"
 
 	"github.com/brian-nunez/private-ledger/internal/controller"
@@ -80,5 +82,26 @@ func TestAccountManagementEditsPersistAndAudit(t *testing.T) {
 		domain.ErrInvalidEnum,
 	) {
 		t.Fatalf("invalid management error=%v", err)
+	}
+}
+
+func TestPayStubBreakdownRejectsWithholdingOverflow(t *testing.T) {
+	t.Parallel()
+
+	vaultPath := filepath.Join(t.TempDir(), "vault.db")
+
+	ctrl, err := controller.NewBuilder().WithVaultPath(vaultPath).Build(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = ctrl.Close() })
+
+	importForOverview(t, ctrl, readGoldenFixture(t, "pay_stubs.json"), "pay.json")
+	execTamperSQL(t, vaultPath, "UPDATE pay_stubs SET ss_cents = ?", int64(math.MaxInt64))
+
+	views, err := ctrl.ListPayStubBreakdowns(t.Context(), ledger.PayStubFilter{})
+	if !errors.Is(err, domain.ErrInvalidMoney) || len(views) != 0 {
+		t.Fatalf("overflow breakdown=%+v, %v", views, err)
 	}
 }
