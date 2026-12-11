@@ -2,6 +2,7 @@ package sqlite_test
 
 import (
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -98,11 +99,12 @@ func FuzzListTransactionsOnClosedVault(f *testing.F) {
 func FuzzListTransactionsRejectsReversedDates(f *testing.F) {
 	f.Add("2026-12-01", "2026-11-01")
 
-	repo, _ := openWriteRepoAt(f, ":memory:")
+	repo, _ := openWriteRepoAt(f, filepath.Join(f.TempDir(), "vault.db"))
 
 	f.Fuzz(func(t *testing.T, fromRaw, toRaw string) {
 		from, fromErr := domain.ParseDate(fromRaw)
 		to, toErr := domain.ParseDate(toRaw)
+
 		if fromErr != nil || toErr != nil || fromRaw <= toRaw {
 			return
 		}
