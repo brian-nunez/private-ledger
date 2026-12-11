@@ -72,6 +72,10 @@ func (s *stubRepo) ListAuditEvents(
 	return nil, s.err
 }
 
+func (s *stubRepo) CheckIntegrity(_ context.Context) (ledger.VaultIntegrityReport, error) {
+	return ledger.VaultIntegrityReport{Healthy: true}, s.err
+}
+
 func (s *stubRepo) EditTransactionField(
 	_ context.Context,
 	_, _, _, _ string,
@@ -294,6 +298,34 @@ func TestServiceBuilderAndObservers(t *testing.T) {
 	assertNoErr("GetBatch", err)
 	_, err = svc.ListAuditEvents(ctx, "", "")
 	assertNoErr("ListAuditEvents", err)
+	_, err = svc.CheckIntegrity(ctx)
+	assertNoErr("CheckIntegrity", err)
+
+	for _, field := range []string{
+		ledger.PayStubFieldSource,
+		ledger.PayStubFieldStubType,
+		ledger.PayStubFieldStatus,
+		ledger.PayStubFieldGrossCents,
+		ledger.PayStubFieldPreTaxCents,
+		ledger.PayStubFieldFedCents,
+		ledger.PayStubFieldStateCents,
+		ledger.PayStubFieldSSCents,
+		ledger.PayStubFieldMedCents,
+		ledger.PayStubFieldNetCents,
+	} {
+		assertNoErr(
+			"ValidatePayStubEditableField("+field+")",
+			ledger.ValidatePayStubEditableField(field),
+		)
+	}
+
+	if err = ledger.ValidatePayStubEditableField("unknown_field"); !errors.Is(
+		err,
+		ledger.ErrInvalidField,
+	) {
+		t.Fatalf("expected ErrInvalidField for unknown pay stub field, got %v", err)
+	}
+
 	assertNoErr(
 		"SaveCategorizationRule",
 		svc.SaveCategorizationRule(ctx, domain.CategorizationRule{}),
@@ -361,6 +393,8 @@ func TestServiceErrorPathsAndEmptyEvents(t *testing.T) {
 	assertErr("GetBatch", err)
 	_, err = svc.ListAuditEvents(ctx, "", "")
 	assertErr("ListAuditEvents", err)
+	_, err = svc.CheckIntegrity(ctx)
+	assertErr("CheckIntegrity", err)
 
 	emptyRepo := &stubRepo{}
 	obs := &spyObserver{}

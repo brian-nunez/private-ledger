@@ -513,6 +513,30 @@ func TestControllerBackupAndDefaultBackupDir(t *testing.T) {
 	}
 }
 
+func TestControllerVerifyVaultIntegrity(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+
+	ctrl, err := controller.NewBuilder().WithVaultPath(":memory:").Build(ctx)
+	if err != nil {
+		t.Fatalf("build controller: %v", err)
+	}
+
+	report, err := ctrl.VerifyVaultIntegrity(ctx)
+	if err != nil || !report.Healthy {
+		t.Fatalf("VerifyVaultIntegrity = (%+v, %v), want healthy", report, err)
+	}
+
+	if err = ctrl.Close(); err != nil {
+		t.Fatalf("close ctrl: %v", err)
+	}
+
+	if _, err = ctrl.VerifyVaultIntegrity(ctx); err == nil {
+		t.Fatal("expected VerifyVaultIntegrity error on closed vault")
+	}
+}
+
 func TestControllerRestore(t *testing.T) {
 	t.Parallel()
 
