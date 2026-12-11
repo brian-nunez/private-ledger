@@ -27,6 +27,7 @@ type Builder struct {
 	vaultPath      string
 	backupDir      string
 	strictJSON     bool
+	extraDecoders  []adaptors.Decoder
 	batchObservers []ingest.BatchObserver
 	auditObservers []ledger.AuditObserver
 }
@@ -44,6 +45,7 @@ type Controller struct {
 	pipeline       *ingest.Pipeline
 	ledger         *ledger.Service
 	auditObservers []ledger.AuditObserver
+	extraDecoders  []adaptors.Decoder
 	strictJSON     bool
 }
 
@@ -98,6 +100,7 @@ func NewBuilder() *Builder {
 		vaultPath:      "",
 		backupDir:      "",
 		strictJSON:     true,
+		extraDecoders:  nil,
 		batchObservers: nil,
 		auditObservers: nil,
 	}
@@ -121,6 +124,16 @@ func (b *Builder) WithBackupDir(dir string) *Builder {
 // decoding.
 func (b *Builder) WithStrictJSON(strict bool) *Builder {
 	b.strictJSON = strict
+
+	return b
+}
+
+// WithDecoder registers an additional ingestion format Decoder (for example,
+// the strict CSV adapter) alongside the default json_v1 decoder.
+func (b *Builder) WithDecoder(decoder adaptors.Decoder) *Builder {
+	if decoder != nil {
+		b.extraDecoders = append(b.extraDecoders, decoder)
+	}
 
 	return b
 }
@@ -194,6 +207,10 @@ func (b *Builder) wireController(
 		WithDecoder(decoder).
 		WithStore(repo).
 		WithReader(repo)
+	for _, extra := range b.extraDecoders {
+		pipelineBuilder = pipelineBuilder.WithDecoder(extra)
+	}
+
 	for _, observer := range slices.Clone(b.batchObservers) {
 		pipelineBuilder = pipelineBuilder.WithObserver(observer)
 	}
@@ -225,6 +242,7 @@ func (b *Builder) wireController(
 		pipeline:       pipeline,
 		ledger:         svc,
 		auditObservers: auditObservers,
+		extraDecoders:  slices.Clone(b.extraDecoders),
 		strictJSON:     b.strictJSON,
 	}, nil
 }
@@ -268,14 +286,25 @@ func Restore(
 	return res, nil
 }
 
-// Verify runs Decode -> Upcast -> Verify in dry-run mode without mutating
-// storage.
+// Verify runs Decode -> Upcast -> Verify in dry-run mode for json_v1 without
+// mutating storage.
 func (c *Controller) Verify(
 	ctx context.Context,
 	raw []byte,
 	filename string,
 ) (*ingest.DryRunResult, error) {
-	res, err := c.pipeline.DryRun(ctx, jsonv1.FormatName, raw, filename)
+	return c.VerifyFormat(ctx, jsonv1.FormatName, raw, filename)
+}
+
+// VerifyFormat runs Decode -> Upcast -> Verify in dry-run mode for the
+// specified source format without mutating storage.
+func (c *Controller) VerifyFormat(
+	ctx context.Context,
+	format string,
+	raw []byte,
+	filename string,
+) (*ingest.DryRunResult, error) {
+	res, err := c.pipeline.DryRun(ctx, format, raw, filename)
 	if err != nil {
 		return nil, fmt.Errorf("verify %s: %w", filename, err)
 	}
@@ -366,10 +395,14 @@ func (c *Controller) ReplayVerify(ctx context.Context) (ReplayReport, error) {
 }
 
 func (c *Controller) openEphemeralVault(ctx context.Context) (*Controller, error) {
-	return NewBuilder().
+	builder := NewBuilder().
 		WithVaultPath(":memory:").
-		WithStrictJSON(c.strictJSON).
-		Build(ctx)
+		WithStrictJSON(c.strictJSON)
+	for _, dec := range c.extraDecoders {
+		builder = builder.WithDecoder(dec)
+	}
+
+	return builder.Build(ctx)
 }
 
 func (c *Controller) replayVerifyWith(
@@ -519,14 +552,25 @@ func loadReplaySnapshot(
 	}, nil
 }
 
-// Import stages and verifies raw bytes, committing atomically when zero
+// Import stages and verifies raw json_v1 bytes, committing atomically when zero
 // blocking verification errors are present.
 func (c *Controller) Import(
 	ctx context.Context,
 	raw []byte,
 	filename string,
 ) (*ImportResult, error) {
-	stageRes, err := c.pipeline.StageAndVerify(ctx, jsonv1.FormatName, raw, filename)
+	return c.ImportFormat(ctx, jsonv1.FormatName, raw, filename)
+}
+
+// ImportFormat stages and verifies raw bytes in the specified source format,
+// committing atomically when zero blocking verification errors are present.
+func (c *Controller) ImportFormat(
+	ctx context.Context,
+	format string,
+	raw []byte,
+	filename string,
+) (*ImportResult, error) {
+	stageRes, err := c.pipeline.StageAndVerify(ctx, format, raw, filename)
 	if err != nil {
 		return nil, fmt.Errorf("stage and verify %s: %w", filename, err)
 	}
