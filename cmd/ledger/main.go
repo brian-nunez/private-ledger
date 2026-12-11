@@ -15,11 +15,6 @@ type invocation struct {
 	exit   func(int)
 }
 
-const (
-	exitOK    = 0
-	exitError = 1
-)
-
 var process = invocation{
 	args:   os.Args[1:],
 	stdout: os.Stdout,
@@ -32,18 +27,21 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 {
-		if err := writeUsage(stderr); err != nil {
-			_, _ = fmt.Fprintf(stderr, "error: %v\n", err)
-		}
+	format, rest, err := extractGlobalFormat(args)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "error: %v\n", err)
 
-		return exitError
+		return exitUsage
 	}
 
-	cmd := args[0]
+	if len(rest) == 0 {
+		return handleMissingCommand(format, stdout, stderr)
+	}
+
+	cmd := rest[0]
 	if cmd == "help" || cmd == "-h" || cmd == "--help" {
-		if err := writeUsage(stdout); err != nil {
-			_, _ = fmt.Fprintf(stderr, "error: %v\n", err)
+		if writeErr := writeUsage(stdout); writeErr != nil {
+			_, _ = fmt.Fprintf(stderr, "error: %v\n", writeErr)
 
 			return exitError
 		}
@@ -51,42 +49,81 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return exitOK
 	}
 
-	if err := dispatch(ctx, cmd, args[1:], stdout); err != nil {
-		_, _ = fmt.Fprintf(stderr, "error: %v\n", err)
-
-		return exitError
+	if dispatchErr := dispatch(ctx, cmd, format, rest[1:], stdout); dispatchErr != nil {
+		return handleCommandError(cmd, format, dispatchErr, stdout, stderr)
 	}
 
 	return exitOK
 }
 
-func dispatch(ctx context.Context, cmd string, args []string, stdout io.Writer) error {
+func handleMissingCommand(format string, stdout, stderr io.Writer) int {
+	if format == formatJSON {
+		if err := writeJSONError(
+			stdout,
+			"",
+			fmt.Errorf("missing command: %w", errUsage),
+		); err != nil {
+			_, _ = fmt.Fprintf(stderr, "error: %v\n", err)
+		}
+
+		return exitUsage
+	}
+
+	if err := writeUsage(stderr); err != nil {
+		_, _ = fmt.Fprintf(stderr, "error: %v\n", err)
+	}
+
+	return exitUsage
+}
+
+func handleCommandError(cmd, format string, err error, stdout, stderr io.Writer) int {
+	code, _ := resolveExitAndCode(err)
+	if format == formatJSON {
+		if writeErr := writeJSONError(stdout, cmd, err); writeErr != nil {
+			_, _ = fmt.Fprintf(stderr, "error: %v\n", writeErr)
+		}
+
+		return code
+	}
+
+	_, _ = fmt.Fprintf(stderr, "error: %v\n", err)
+
+	return code
+}
+
+func dispatch(
+	ctx context.Context,
+	cmd, format string,
+	args []string,
+	stdout io.Writer,
+) error {
 	switch cmd {
 	case "verify":
-		return runVerify(ctx, args, stdout)
+		return runVerify(ctx, format, args, stdout)
 	case "import":
-		return runImport(ctx, args, stdout)
+		return runImport(ctx, format, args, stdout)
 	case "batches":
-		return runBatches(ctx, args, stdout)
+		return runBatches(ctx, format, args, stdout)
 	case "transactions":
-		return runTransactions(ctx, args, stdout)
+		return runTransactions(ctx, format, args, stdout)
 	case "edit":
-		return runEdit(ctx, args, stdout)
+		return runEdit(ctx, format, args, stdout)
 	case "rollback":
-		return runRollback(ctx, args, stdout)
+		return runRollback(ctx, format, args, stdout)
 	default:
 		return fmt.Errorf("%q: %w", cmd, errUnknownCommand)
 	}
 }
 
 func writeUsage(w io.Writer) error {
-	const usage = `usage: ledger <command> [flags] [args]
+	const usage = `usage: ledger [--format table|json] <command> [flags] [args]
 
 commands:
   verify       --vault <path> <file>
   import       --vault <path> <file>
   batches      --vault <path>
-  transactions --vault <path>
+  transactions --vault <path> [--account <id>] [--batch <id>] [--from YYYY-MM-DD] [--to YYYY-MM-DD]
+                              [--bucket <id>] [--flow-type <id>] [--overridden-only] [--search <text>]
   edit         --vault <path> --tx <id> --field <field> --value <val> [--reason <text>]
   rollback     --vault <path> --batch <id> [--force]
 `

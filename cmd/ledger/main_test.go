@@ -20,8 +20,8 @@ func TestMainDispatchesProcessInvocation(t *testing.T) {
 		arg      string
 		wantCode int
 	}{
-		{arg: "--help", wantCode: 0},
-		{arg: "unknown-command", wantCode: 1},
+		{arg: "--help", wantCode: exitOK},
+		{arg: "unknown-command", wantCode: exitUsage},
 	} {
 		var stdout, stderr bytes.Buffer
 
@@ -45,7 +45,7 @@ func TestMainDispatchesProcessInvocation(t *testing.T) {
 			t.Errorf("help wrote stdout=%q stderr=%q", stdout.String(), stderr.String())
 		}
 
-		if tc.wantCode == 1 &&
+		if tc.wantCode == exitUsage &&
 			(!strings.Contains(stderr.String(), "unknown command") || stdout.Len() != 0) {
 			t.Errorf("unknown command wrote stdout=%q stderr=%q", stdout.String(), stderr.String())
 		}
@@ -91,22 +91,22 @@ func TestCLIUsageAndArgErrors(t *testing.T) {
 	}
 
 	code, _, stderr = runCLI(t)
-	if code != exitError || !strings.Contains(stderr, "usage: ledger") {
-		t.Fatalf("expected exit 1 with usage on empty args, got code=%d stderr=%q", code, stderr)
+	if code != exitUsage || !strings.Contains(stderr, "usage: ledger") {
+		t.Fatalf("expected exit 2 with usage on empty args, got code=%d stderr=%q", code, stderr)
 	}
 
 	code, _, stderr = runCLI(t, "unknown-cmd")
-	if code != exitError || !strings.Contains(stderr, "unknown command") {
+	if code != exitUsage || !strings.Contains(stderr, "unknown command") {
 		t.Fatalf("expected unknown command error, got code=%d stderr=%q", code, stderr)
 	}
 
 	code, _, stderr = runCLI(t, "verify", "--vault", filepath.Join(t.TempDir(), "v.db"))
-	if code != exitError || !strings.Contains(stderr, "missing required argument") {
+	if code != exitUsage || !strings.Contains(stderr, "missing required argument") {
 		t.Fatalf("expected missing file argument error, got code=%d stderr=%q", code, stderr)
 	}
 
 	code, _, stderr = runCLI(t, "batches", "--bogus=1")
-	if code != exitError || !strings.Contains(stderr, "unknown flag") {
+	if code != exitUsage || !strings.Contains(stderr, "unknown flag") {
 		t.Fatalf("expected unknown flag error, got code=%d stderr=%q", code, stderr)
 	}
 }
@@ -129,8 +129,8 @@ func TestCLIVerifyRejectsInvalidStatement(t *testing.T) {
 	}
 
 	code, stdout, stderr := runCLI(t, "verify", "--vault", vaultPath, badFile)
-	if code != exitError {
-		t.Fatalf("expected exit 1 on mismatched closing balance, got %d (stdout=%q)", code, stdout)
+	if code != exitVerification {
+		t.Fatalf("expected exit 3 on mismatched closing balance, got %d (stdout=%q)", code, stdout)
 	}
 
 	if !strings.Contains(stdout, "ERROR [balance_mismatch]") {
@@ -177,8 +177,8 @@ func verifyAndImportCLI(t *testing.T, vaultPath, stmtPath string) string {
 	batchID := extractKV(t, stdout, "batch=")
 
 	code, stdout, stderr = runCLI(t, "import", "--vault", vaultPath, stmtPath)
-	if code != exitError {
-		t.Fatalf("expected duplicate import to exit 1, got %d (stdout=%q)", code, stdout)
+	if code != exitConflict {
+		t.Fatalf("expected duplicate import to exit 4, got %d (stdout=%q)", code, stdout)
 	}
 
 	if !strings.Contains(stdout, "ERROR [duplicate_artifact]") {
@@ -243,7 +243,7 @@ func editAndRollbackCLI(t *testing.T, vaultPath, batchID, txID string) {
 	}
 
 	code, _, stderr = runCLI(t, "rollback", "--vault", vaultPath, "--batch", batchID)
-	if code != exitError || !strings.Contains(stderr, "manual override conflict") {
+	if code != exitConflict || !strings.Contains(stderr, "manual override conflict") {
 		t.Fatalf("expected manual override conflict: code=%d stderr=%q", code, stderr)
 	}
 

@@ -12,6 +12,7 @@ import (
 
 	"github.com/brian-nunez/private-ledger/internal/controller"
 	"github.com/brian-nunez/private-ledger/internal/domain"
+	"github.com/brian-nunez/private-ledger/internal/ledger"
 )
 
 const (
@@ -22,7 +23,7 @@ const (
 	flagVault   = "vault"
 )
 
-func runVerify(ctx context.Context, args []string, stdout io.Writer) error {
+func runVerify(ctx context.Context, format string, args []string, stdout io.Writer) error {
 	parsed, err := parseCommandArgs(args, map[string]bool{flagVault: true}, nil)
 	if err != nil {
 		return err
@@ -50,6 +51,14 @@ func runVerify(ctx context.Context, args []string, stdout io.Writer) error {
 		return fmt.Errorf("verify command: %w", err)
 	}
 
+	if format == formatJSON {
+		if res.Report.HasErrors() {
+			return fmt.Errorf("verification failed: %w", res.Report.BlockingError())
+		}
+
+		return writeJSONSuccess(stdout, "verify", reportToCLIJSON(res.Report))
+	}
+
 	if err = writeReport(stdout, res.Report); err != nil {
 		return err
 	}
@@ -61,7 +70,7 @@ func runVerify(ctx context.Context, args []string, stdout io.Writer) error {
 	return nil
 }
 
-func runImport(ctx context.Context, args []string, stdout io.Writer) error {
+func runImport(ctx context.Context, format string, args []string, stdout io.Writer) error {
 	parsed, err := parseCommandArgs(args, map[string]bool{flagVault: true}, nil)
 	if err != nil {
 		return err
@@ -85,6 +94,18 @@ func runImport(ctx context.Context, args []string, stdout io.Writer) error {
 	defer func() { _ = ctrl.Close() }()
 
 	res, importErr := ctrl.Import(ctx, raw, filepath.Base(filePath))
+	if format == formatJSON {
+		if importErr != nil {
+			return fmt.Errorf("import command: %w", importErr)
+		}
+
+		return writeJSONSuccess(stdout, "import", cliImportJSON{
+			Batch:          batchToCLIJSON(res.Batch),
+			RecordsApplied: res.RecordsApplied,
+			Report:         reportToCLIJSON(res.Report),
+		})
+	}
+
 	if res != nil {
 		if writeErr := writeImportSummary(stdout, res); writeErr != nil {
 			return writeErr
@@ -98,7 +119,7 @@ func runImport(ctx context.Context, args []string, stdout io.Writer) error {
 	return nil
 }
 
-func runBatches(ctx context.Context, args []string, stdout io.Writer) error {
+func runBatches(ctx context.Context, format string, args []string, stdout io.Writer) error {
 	parsed, err := parseCommandArgs(args, map[string]bool{flagVault: true}, nil)
 	if err != nil {
 		return err
@@ -121,18 +142,46 @@ func runBatches(ctx context.Context, args []string, stdout io.Writer) error {
 		return fmt.Errorf("list batches: %w", err)
 	}
 
+	if format == formatJSON {
+		items := make([]cliBatchJSON, 0, len(batches))
+		for _, b := range batches {
+			items = append(items, batchToCLIJSON(b))
+		}
+
+		return writeJSONSuccess(stdout, "batches", items)
+	}
+
 	const header = "ID\tSTATE\tFORMAT\tSCHEMA\tCREATED_AT"
 
 	return writeTable(stdout, "batches", header, batches, formatBatchRow)
 }
 
-func runTransactions(ctx context.Context, args []string, stdout io.Writer) error {
-	parsed, err := parseCommandArgs(args, map[string]bool{flagVault: true}, nil)
+func runTransactions(ctx context.Context, format string, args []string, stdout io.Writer) error {
+	parsed, err := parseCommandArgs(
+		args,
+		map[string]bool{
+			flagVault:        true,
+			"account":        true,
+			"batch":          true,
+			"from":           true,
+			"to":             true,
+			"bucket":         true,
+			"flow-type":      true,
+			"merchant-group": true,
+			"search":         true,
+		},
+		map[string]bool{"overridden-only": true},
+	)
 	if err != nil {
 		return err
 	}
 
 	vaultPath, err := requireVaultOnly(parsed)
+	if err != nil {
+		return err
+	}
+
+	filter, err := parseTransactionFilterFlags(parsed)
 	if err != nil {
 		return err
 	}
@@ -144,14 +193,56 @@ func runTransactions(ctx context.Context, args []string, stdout io.Writer) error
 
 	defer func() { _ = ctrl.Close() }()
 
-	txs, err := ctrl.ListTransactions(ctx)
+	txs, err := ctrl.ListTransactionsFiltered(ctx, filter)
 	if err != nil {
 		return fmt.Errorf("list transactions: %w", err)
+	}
+
+	if format == formatJSON {
+		return writeJSONSuccess(stdout, "transactions", transactionsToCLIJSON(txs))
 	}
 
 	const header = "ID\tDATE\tAMOUNT\tFLOW_TYPE\tBUCKET\tGROUP\tDESCRIPTION\tOVERRIDES"
 
 	return writeTable(stdout, "transactions", header, txs, formatTransactionRow)
+}
+
+func parseTransactionFilterFlags(parsed *parsedArgs) (ledger.TransactionFilter, error) {
+	dateFrom, err := parseOptionalDateFlag(parsed, "from")
+	if err != nil {
+		return ledger.TransactionFilter{}, err
+	}
+
+	dateTo, err := parseOptionalDateFlag(parsed, "to")
+	if err != nil {
+		return ledger.TransactionFilter{}, err
+	}
+
+	return ledger.TransactionFilter{
+		AccountID:       parsed.optionalValue("account"),
+		BatchID:         parsed.optionalValue("batch"),
+		DateFrom:        dateFrom,
+		DateTo:          dateTo,
+		BucketID:        parsed.optionalValue("bucket"),
+		FlowTypeID:      parsed.optionalValue("flow-type"),
+		MerchantGroupID: parsed.optionalValue("merchant-group"),
+		OnlyOverridden:  parsed.flagBool("overridden-only"),
+		Search:          parsed.optionalValue("search"),
+	}, nil
+}
+
+func parseOptionalDateFlag(parsed *parsedArgs, flagName string) (domain.Date, error) {
+	raw := strings.TrimSpace(parsed.optionalValue(flagName))
+	if raw == "" {
+		return domain.Date{}, nil
+	}
+
+	d, err := domain.ParseDate(raw)
+	if err != nil {
+		return domain.Date{}, fmt.Errorf("--%s %q: %w: %w", flagName, raw, errUsage, err)
+	}
+
+	return d, nil
 }
 
 func writeTable[T any](
@@ -210,7 +301,7 @@ func formatTransactionRow(tx domain.Transaction) string {
 	)
 }
 
-func runEdit(ctx context.Context, args []string, stdout io.Writer) error {
+func runEdit(ctx context.Context, format string, args []string, stdout io.Writer) error {
 	parsed, err := parseCommandArgs(
 		args,
 		map[string]bool{
@@ -247,6 +338,10 @@ func runEdit(ctx context.Context, args []string, stdout io.Writer) error {
 		return fmt.Errorf("edit transaction: %w", err)
 	}
 
+	if format == formatJSON {
+		return writeJSONSuccess(stdout, "edit", auditToCLIJSON(event))
+	}
+
 	if _, err = fmt.Fprintf(
 		stdout,
 		"updated transaction %s field %s (%q -> %q) audit=%s\n",
@@ -262,7 +357,7 @@ func runEdit(ctx context.Context, args []string, stdout io.Writer) error {
 	return nil
 }
 
-func runRollback(ctx context.Context, args []string, stdout io.Writer) error {
+func runRollback(ctx context.Context, format string, args []string, stdout io.Writer) error {
 	parsed, err := parseCommandArgs(
 		args,
 		map[string]bool{flagVault: true, "batch": true},
@@ -296,6 +391,10 @@ func runRollback(ctx context.Context, args []string, stdout io.Writer) error {
 	batch, err := ctrl.Rollback(ctx, batchID, parsed.flagBool("force"))
 	if err != nil {
 		return fmt.Errorf("rollback batch: %w", err)
+	}
+
+	if format == formatJSON {
+		return writeJSONSuccess(stdout, "rollback", batchToCLIJSON(batch))
 	}
 
 	if _, err = fmt.Fprintf(
