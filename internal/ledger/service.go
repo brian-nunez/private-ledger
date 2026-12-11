@@ -14,6 +14,7 @@ type ServiceBuilder struct {
 	reader    ReadRepository
 	writer    MutationRepository
 	accounts  AccountRepository
+	payStubs  PayStubRepository
 	observers []AuditObserver
 }
 
@@ -23,6 +24,7 @@ type Service struct {
 	reader    ReadRepository
 	writer    MutationRepository
 	accounts  AccountRepository
+	payStubs  PayStubRepository
 	mu        sync.RWMutex
 	observers []AuditObserver
 }
@@ -33,6 +35,7 @@ func NewServiceBuilder() *ServiceBuilder {
 		reader:    nil,
 		writer:    nil,
 		accounts:  nil,
+		payStubs:  nil,
 		observers: nil,
 	}
 }
@@ -54,6 +57,13 @@ func (b *ServiceBuilder) WithWriter(writer MutationRepository) *ServiceBuilder {
 // WithAccounts sets the AccountRepository used for account and rate-schedule operations.
 func (b *ServiceBuilder) WithAccounts(accounts AccountRepository) *ServiceBuilder {
 	b.accounts = accounts
+
+	return b
+}
+
+// WithPayStubs sets the PayStubRepository used for pay-stub queries and edits.
+func (b *ServiceBuilder) WithPayStubs(payStubs PayStubRepository) *ServiceBuilder {
+	b.payStubs = payStubs
 
 	return b
 }
@@ -84,10 +94,18 @@ func (b *ServiceBuilder) Build() (*Service, error) {
 		}
 	}
 
+	payStubs := b.payStubs
+	if payStubs == nil {
+		if inferred, ok := b.writer.(PayStubRepository); ok {
+			payStubs = inferred
+		}
+	}
+
 	return &Service{
 		reader:    b.reader,
 		writer:    b.writer,
 		accounts:  accounts,
+		payStubs:  payStubs,
 		mu:        sync.RWMutex{},
 		observers: slices.Clone(b.observers),
 	}, nil
@@ -469,6 +487,95 @@ func (s *Service) DeleteAccountRateSchedule(
 	}
 
 	s.notify(event)
+
+	return event, nil
+}
+
+// GetPayStub returns a single pay stub by ID.
+func (s *Service) GetPayStub(ctx context.Context, id string) (domain.PayStub, error) {
+	ps, err := s.payStubs.GetPayStub(ctx, id)
+	if err != nil {
+		return domain.PayStub{}, fmt.Errorf("get pay stub %q: %w", id, err)
+	}
+
+	return ps, nil
+}
+
+// ListPayStubsFiltered returns pay stubs matching filter ordered by pay_date DESC, id ASC.
+func (s *Service) ListPayStubsFiltered(
+	ctx context.Context,
+	filter PayStubFilter,
+) ([]domain.PayStub, error) {
+	stubs, err := s.payStubs.ListPayStubsFiltered(ctx, filter)
+	if err != nil {
+		return nil, fmt.Errorf("list pay stubs: %w", err)
+	}
+
+	return stubs, nil
+}
+
+// EditPayStubField updates one metadata field on a pay stub, pins its override,
+// and notifies AuditObservers.
+func (s *Service) EditPayStubField(
+	ctx context.Context,
+	id, field, newValue, reason string,
+) (domain.AuditEvent, error) {
+	if err := ValidatePayStubMetadataField(field); err != nil {
+		return domain.AuditEvent{}, err
+	}
+
+	event, err := s.payStubs.EditPayStubField(ctx, id, field, newValue, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf("edit pay stub %q field %q: %w", id, field, err)
+	}
+
+	s.notify(event)
+
+	return event, nil
+}
+
+// EditPayStubAmounts atomically updates monetary fields on a pay stub after
+// verifying gross - withholdings == net, pins changed fields, and notifies observers.
+func (s *Service) EditPayStubAmounts(
+	ctx context.Context,
+	id string,
+	amounts PayStubAmounts,
+	reason string,
+) ([]domain.AuditEvent, error) {
+	if err := ValidatePayStubAmounts(amounts); err != nil {
+		return nil, err
+	}
+
+	events, err := s.payStubs.EditPayStubAmounts(ctx, id, amounts, reason)
+	if err != nil {
+		return nil, fmt.Errorf("edit pay stub %q amounts: %w", id, err)
+	}
+
+	for _, ev := range events {
+		s.notify(ev)
+	}
+
+	return events, nil
+}
+
+// ResetPayStubOverride removes a pinned field override on a pay stub and
+// notifies observers when an override was removed.
+func (s *Service) ResetPayStubOverride(
+	ctx context.Context,
+	id, field, reason string,
+) (domain.AuditEvent, error) {
+	if err := ValidatePayStubEditableField(field); err != nil {
+		return domain.AuditEvent{}, err
+	}
+
+	event, err := s.payStubs.ResetPayStubOverride(ctx, id, field, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf("reset pay stub %q override %q: %w", id, field, err)
+	}
+
+	if event.ID != "" {
+		s.notify(event)
+	}
 
 	return event, nil
 }

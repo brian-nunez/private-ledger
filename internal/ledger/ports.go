@@ -127,6 +127,47 @@ type AccountRepository interface {
 	) (domain.AuditEvent, error)
 }
 
+// PayStubFilter narrows ListPayStubsFiltered queries.
+type PayStubFilter struct {
+	Year     int
+	Month    int
+	StubType domain.StubType
+	Status   domain.StubStatus
+	BatchID  string
+}
+
+// PayStubAmounts holds the complete set of monetary fields for an atomic
+// pay-stub amount update satisfying gross - withholdings == net.
+type PayStubAmounts struct {
+	Gross  domain.Money
+	PreTax domain.Money
+	Fed    domain.Money
+	State  domain.Money
+	SS     domain.Money
+	Med    domain.Money
+	Net    domain.Money
+}
+
+// PayStubRepository provides audited pay-stub reads, edits, and override resets.
+type PayStubRepository interface {
+	GetPayStub(ctx context.Context, id string) (domain.PayStub, error)
+	ListPayStubsFiltered(ctx context.Context, filter PayStubFilter) ([]domain.PayStub, error)
+	EditPayStubField(
+		ctx context.Context,
+		id, field, newValue, reason string,
+	) (domain.AuditEvent, error)
+	EditPayStubAmounts(
+		ctx context.Context,
+		id string,
+		amounts PayStubAmounts,
+		reason string,
+	) ([]domain.AuditEvent, error)
+	ResetPayStubOverride(
+		ctx context.Context,
+		id, field, reason string,
+	) (domain.AuditEvent, error)
+}
+
 // MutationRepository performs atomic canonical ledger mutations and audit
 // logging.
 type MutationRepository interface {

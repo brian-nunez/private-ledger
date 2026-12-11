@@ -43,6 +43,40 @@ func ValidatePayStubEditableField(field string) error {
 	}
 }
 
+// ValidatePayStubMetadataField checks whether field is a supported editable
+// non-monetary pay-stub field.
+func ValidatePayStubMetadataField(field string) error {
+	switch field {
+	case PayStubFieldSource, PayStubFieldStubType, PayStubFieldStatus:
+		return nil
+	default:
+		return fmt.Errorf("pay stub metadata field %q: %w", field, ErrInvalidField)
+	}
+}
+
+// ValidatePayStubAmounts checks that all withholdings are non-negative and
+// gross - pre_tax - fed - state - ss - med == net.
+func ValidatePayStubAmounts(a PayStubAmounts) error {
+	if a.PreTax < 0 || a.Fed < 0 || a.State < 0 || a.SS < 0 || a.Med < 0 {
+		return fmt.Errorf(
+			"pay stub withholdings must be non-negative: %w",
+			domain.ErrVerificationFailed,
+		)
+	}
+
+	expectedNet := a.Gross - a.PreTax - a.Fed - a.State - a.SS - a.Med
+	if expectedNet != a.Net {
+		return fmt.Errorf(
+			"pay stub math mismatch: expected net %s != %s: %w",
+			expectedNet.Format(),
+			a.Net.Format(),
+			domain.ErrVerificationFailed,
+		)
+	}
+
+	return nil
+}
+
 // ValidateAccountEditableField checks whether field is a supported editable
 // account field.
 func ValidateAccountEditableField(field string) error {
