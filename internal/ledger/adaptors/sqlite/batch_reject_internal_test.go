@@ -75,3 +75,15 @@ BEGIN SELECT RAISE(ABORT, 'blocked'); END`); err != nil {
 		t.Fatal("expected blocked audit insert error")
 	}
 }
+
+func TestScanCommittedBatchArtifactError(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	v, _ := openInternalSnapshotRepo(t)
+	t.Cleanup(func() { _ = v.Close() })
+
+	if _, err := scanCommittedBatchArtifact(v.DB().QueryRowContext(ctx, `SELECT 1`)); err == nil {
+		t.Fatal("expected scan error on column mismatch")
+	}
+}
