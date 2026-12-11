@@ -62,6 +62,10 @@ var (
 	ErrInvalidMigration = errors.New("invalid migration")
 	// ErrSchemaVersionAhead indicates the database was migrated by a newer binary.
 	ErrSchemaVersionAhead = errors.New("database schema version is ahead of binary")
+	// ErrDestinationExists indicates a backup destination file already exists.
+	ErrDestinationExists = errors.New("backup destination already exists")
+	// ErrCorruptVault indicates a vault failed SQLite integrity or foreign-key checks.
+	ErrCorruptVault = errors.New("vault integrity check failed")
 
 	//go:embed migrations/*.sql
 	embeddedMigrations embed.FS
@@ -200,6 +204,11 @@ func (v *Vault) DB() *sql.DB {
 // Path returns the configured database path.
 func (v *Vault) Path() string {
 	return v.path
+}
+
+// BackupDir returns the configured backup directory path.
+func (v *Vault) BackupDir() string {
+	return v.backupDir
 }
 
 // CurrentVersion returns the highest applied migration version, or 0 if none.
