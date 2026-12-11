@@ -86,7 +86,8 @@ func buildNetWorthPoints(ordered []BalanceObservation, start, end int) ([]NetWor
 	latest := make(map[string]BalanceObservation)
 	points := make([]NetWorthPoint, 0, end-start+1)
 
-	for month := start; month <= end; month++ {
+	for offset := range end - start + 1 {
+		month := start + offset
 		for len(ordered) > 0 && monthNumber(ordered[0].Date) <= month {
 			point := ordered[0]
 			latest[point.AccountID] = applyObservation(latest[point.AccountID], point)
