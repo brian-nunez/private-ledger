@@ -5,16 +5,16 @@
 
 ## Problem & Goal
 
-Build the frontend shell, typed `/api/v1/*` client, Warm Editorial design system, and global Privacy Mode (`Hide Amounts`) described in `docs/product-overview.md` and demonstrated in `spike/ux-prototype`. The spike illustrates desired product features and look-and-feel, not architecture: the UI must be a thin consumer of `/api/v1/*` with zero authoritative financial math or storage logic in JavaScript.
+Build the frontend shell, same-origin `/api/v1/*` client, Warm Editorial design system, and global Privacy Mode (`Hide Amounts`) described in `docs/product-overview.md` and demonstrated in `spike/ux-prototype`. The spike illustrates desired product features and look-and-feel, not architecture: the UI must be a thin consumer of `/api/v1/*` with zero authoritative financial math or storage logic in JavaScript.
 
 ## Scope & Files
 
-- `web/` (frontend workspace: shell, theme tokens, typed API client, global Privacy Mode context)
+- `web/` (frontend workspace: shell, theme tokens, typed API client, shared Privacy Mode display)
 - `cmd/ledger/cmd_serve.go` (serve built static assets via `--static-dir`)
 
 ## Non-Negotiable Constraints
 
-- Frontend stack: TypeScript + React + Vite managed with `pnpm` under `web/` (add a MADR 4 ADR under `docs/adr/` documenting the frontend stack choice before scaffolding).
+- Frontend stack uses templ, templUI, and Tailwind under `web/`. See the [frontend ADR](../adr/0004-render-privateledger-with-templ.md).
 - All rendered balances, totals, rates, and projections must come from `/api/v1/*`; never compute authoritative financial math in frontend floats.
 
 ## Out of Scope
@@ -55,4 +55,4 @@ THEN zero raw `$` dollar figures appear inside masked money elements
 ### Verification Oracle
 
 - **Raw source of truth:** `docs/product-overview.md:27-35`, `spike/ux-prototype:prototype/index.html`, `internal/httpapi/`.
-- **External proof:** Frontend typecheck/lint/unit tests (including Privacy Mode DOM masking assertions) plus live verification against `ledger serve --vault <temp.db>`.
+- **External proof:** Templ build and frontend unit tests (including Privacy Mode DOM masking assertions) plus live verification against `ledger serve --vault <temp.db>`.

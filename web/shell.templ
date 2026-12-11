@@ -1,0 +1,67 @@
+package main
+
+import (
+	"github.com/templui/templui/components/button"
+)
+
+templ shell() {
+	<!doctype html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="color-scheme" content="light"/>
+			<title>PrivateLedger</title>
+			<link rel="stylesheet" href="/app.css"/>
+			<script type="module" src="/app.js"></script>
+		</head>
+		<body>
+			<a class="skip-link" href="#content">Skip to content</a>
+			<header class="topbar">
+				<div class="topbar-inner mx-auto flex max-w-7xl flex-wrap items-center gap-4 px-5 py-4">
+					<a class="brand" href="#overview">PrivateLedger</a>
+					<nav class="navigation flex items-center gap-5" aria-label="Main navigation">
+						<a href="#overview" data-view="overview">Overview</a>
+						<a href="#income" data-view="income">Income</a>
+						<a href="#data" data-view="data">Data</a>
+					</nav>
+					<div class="actions ml-auto flex flex-wrap items-center gap-3">
+						<span id="vault-health" class="health" role="status">Checking vault</span>
+						@button.Button(button.Props{ID: "privacy", Variant: button.VariantOutline, Class: "ledger-button", Attributes: templ.Attributes{"aria-pressed": "false"}}) {
+							Hide Amounts
+						}
+						@button.Button(button.Props{ID: "import-trigger", Class: "ledger-button primary-button", Attributes: templ.Attributes{"aria-haspopup": "dialog"}}) {
+							Import
+						}
+					</div>
+				</div>
+			</header>
+			<main id="content" class="mx-auto max-w-7xl px-5 py-8">
+				<p id="connection-error" class="connection-error" role="alert" hidden></p>
+				<section id="overview" aria-labelledby="overview-title">
+					<h1 id="overview-title">Overview</h1>
+					<div id="overview-content" class="surface" aria-live="polite"></div>
+				</section>
+				<section id="income" aria-labelledby="income-title" hidden>
+					<h1 id="income-title">Income</h1>
+					<div id="income-content" class="surface" aria-live="polite"></div>
+				</section>
+				<section id="data" aria-labelledby="data-title" hidden>
+					<h1 id="data-title">Data</h1>
+					<div id="data-content" class="surface" aria-live="polite"></div>
+				</section>
+			</main>
+			<dialog id="import-dialog" class="surface dialog" aria-labelledby="import-title">
+				<div class="flex items-center justify-between gap-3">
+					<h2 id="import-title">Import</h2>
+					<form method="dialog">
+						@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Class: "ledger-button"}) {
+							Close
+						}
+					</form>
+				</div>
+				<div id="import-content"></div>
+			</dialog>
+		</body>
+	</html>
+}
