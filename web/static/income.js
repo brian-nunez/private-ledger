@@ -57,6 +57,8 @@ function paycheckPanel(stubs) {
   const contents = element('div');
   const label = element('label', 'Paycheck');
   const picker = element('select');
+  picker.setAttribute('aria-label', 'Paycheck');
+
   label.append(picker);
   if (!stubs.length) return panel('Selected Paycheck', element('p', 'No pay stubs for this year.', 'empty-state'));
 
