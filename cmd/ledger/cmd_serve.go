@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -20,11 +21,10 @@ import (
 
 const (
 	defaultServeAddress = "127.0.0.1:8420"
-	remoteTokenEnv      = "LEDGER_REMOTE_TOKEN"
-	serveHeaderTimeout  = 5 * time.Second
-	serveIdleTimeout    = 60 * time.Second
-	serveReadTimeout    = 30 * time.Second
-	serveWriteTimeout   = 60 * time.Second
+	serveHeaderSeconds  = 5
+	serveReadSeconds    = 30
+
+	remoteTokenEnv = "LEDGER_REMOTE_TOKEN"
 )
 
 type serveConfig struct {
@@ -85,10 +85,7 @@ func parseServeConfig(args []string, lookupEnv func(string) (string, bool)) (ser
 		return serveConfig{}, err
 	}
 
-	address := parsed.optionalValue("addr")
-	if address == "" {
-		address = defaultServeAddress
-	}
+	address := cmp.Or(parsed.optionalValue("addr"), defaultServeAddress)
 
 	host, port, err := net.SplitHostPort(address)
 	if err != nil {
@@ -216,10 +213,7 @@ func serveHTTP(
 	listener net.Listener,
 	handler http.Handler,
 ) error {
-	server := &http.Server{
-		Handler: handler, ReadHeaderTimeout: serveHeaderTimeout, IdleTimeout: serveIdleTimeout,
-		ReadTimeout: serveReadTimeout, WriteTimeout: serveWriteTimeout,
-	}
+	server := newServeHTTPServer(handler)
 
 	stop := context.AfterFunc(ctx, func() { _ = server.Close() })
 	defer stop()
@@ -236,4 +230,14 @@ func serveHTTP(
 	}
 
 	return nil
+}
+
+func newServeHTTPServer(handler http.Handler) *http.Server {
+	return &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: serveHeaderSeconds * time.Second,
+		IdleTimeout:       time.Minute,
+		ReadTimeout:       serveReadSeconds * time.Second,
+		WriteTimeout:      time.Minute,
+	}
 }
