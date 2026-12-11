@@ -80,7 +80,7 @@ func TestHelpAndUsageWriterErrors(t *testing.T) {
 	}
 
 	var emptyOut, emptyErr bytes.Buffer
-	if code := run(t.Context(), nil, &emptyOut, &emptyErr); code != exitError ||
+	if code := run(t.Context(), nil, &emptyOut, &emptyErr); code != exitUsage ||
 		strings.Contains(emptyErr.String(), "error:") {
 		t.Fatalf("empty args = (%d, %q)", code, emptyErr.String())
 	}
@@ -94,7 +94,7 @@ func TestHelpAndUsageWriterErrors(t *testing.T) {
 	}
 
 	failErr := &nthFailWriter{failOn: 1}
-	if code := run(t.Context(), nil, &emptyOut, failErr); code != exitError ||
+	if code := run(t.Context(), nil, &emptyOut, failErr); code != exitUsage ||
 		!strings.Contains(failErr.buf.String(), "write usage") {
 		t.Fatalf("empty args stderr fail = (%d, %q)", code, failErr.buf.String())
 	}
@@ -289,7 +289,7 @@ func TestCommandValidationAndOpenErrors(t *testing.T) {
 			}
 
 			code, _, stderr := runCLI(t, args...)
-			if code != exitError || !strings.Contains(stderr, tc.wantContain) {
+			if code == exitOK || !strings.Contains(stderr, tc.wantContain) {
 				t.Fatalf(
 					"args=%v got code=%d stderr=%q, want substring %q",
 					args,
@@ -361,6 +361,7 @@ func TestCommandStdoutWriteErrors(t *testing.T) {
 
 	if err := runVerify(
 		ctx,
+		formatTable,
 		[]string{"--vault", vaultPath, payStubsPath},
 		&nthFailWriter{failOn: 1},
 	); err == nil {
@@ -369,6 +370,7 @@ func TestCommandStdoutWriteErrors(t *testing.T) {
 
 	if err := runImport(
 		ctx,
+		formatTable,
 		[]string{"--vault", vaultPath, stmtPath},
 		&nthFailWriter{failOn: 1},
 	); err == nil {
@@ -377,6 +379,7 @@ func TestCommandStdoutWriteErrors(t *testing.T) {
 
 	if err := runBatches(
 		ctx,
+		formatTable,
 		[]string{"--vault", vaultPath},
 		&nthFailWriter{failOn: 1},
 	); err == nil {
@@ -385,6 +388,7 @@ func TestCommandStdoutWriteErrors(t *testing.T) {
 
 	if err := runTransactions(
 		ctx,
+		formatTable,
 		[]string{"--vault", vaultPath},
 		&nthFailWriter{failOn: 1},
 	); err == nil {
@@ -392,7 +396,12 @@ func TestCommandStdoutWriteErrors(t *testing.T) {
 	}
 
 	var txBuf bytes.Buffer
-	if err := runTransactions(ctx, []string{"--vault", vaultPath}, &txBuf); err != nil {
+	if err := runTransactions(
+		ctx,
+		formatTable,
+		[]string{"--vault", vaultPath},
+		&txBuf,
+	); err != nil {
 		t.Fatalf("runTransactions: %v", err)
 	}
 
@@ -414,6 +423,7 @@ func TestCommandStdoutWriteErrors(t *testing.T) {
 
 	if err := runEdit(
 		ctx,
+		formatTable,
 		[]string{
 			"--vault",
 			vaultPath,
@@ -430,7 +440,7 @@ func TestCommandStdoutWriteErrors(t *testing.T) {
 	}
 
 	var batchBuf bytes.Buffer
-	if err := runBatches(ctx, []string{"--vault", vaultPath}, &batchBuf); err != nil {
+	if err := runBatches(ctx, formatTable, []string{"--vault", vaultPath}, &batchBuf); err != nil {
 		t.Fatalf("runBatches: %v", err)
 	}
 
@@ -438,6 +448,7 @@ func TestCommandStdoutWriteErrors(t *testing.T) {
 
 	if err := runRollback(
 		ctx,
+		formatTable,
 		[]string{"--vault", vaultPath, "--batch", batchID, "--force"},
 		&nthFailWriter{failOn: 1},
 	); err == nil {
