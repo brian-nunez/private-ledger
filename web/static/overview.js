@@ -47,8 +47,7 @@ export async function renderOverview(root, showError) {
     panel('Asset Mix', assetMix(overview.AssetMix, groupLabels)),
     panel('Tax Buckets', lines(overview.TaxBuckets.map(item => [taxLabels[item.Category] || item.Category, money(item.Balance)]))),
     returnsPanel(overview.ContributionsVsGrowth, accounts),
-    panel('Contributions & Market Growth', table(['Account', 'Contributions', 'Market growth'],
-      overview.ContributionsVsGrowth.map(item => [accountNames.get(item.AccountID), money(item.NetContributions), money(item.MarketChange)]))),
+    growthPanel(overview.ContributionsVsGrowth, accountNames),
     cashPanel(overview.Cash),
     capsPanel(flow.ContributionCapProgress),
     cashFlowPanel(flow.Months),
@@ -107,6 +106,19 @@ function returnsPanel(returns, accounts) {
       const account = accountByID.get(item.AccountID);
       return [account?.Name ?? item.AccountID, labels[account?.Management ?? ''], percent(item.Return)];
     })));
+}
+
+function growthPanel(returns, names) {
+  const series = returns.flatMap(item => {
+    const name = names.get(item.AccountID) ?? item.AccountID;
+    return [
+      { label: name + ' · Contributions', value: item.NetContributions },
+      { label: name + ' · Market growth', value: item.MarketChange },
+    ];
+  });
+  const chart = barChart(series);
+  chart.classList.add('growth-chart');
+  return panel('Contributions & Market Growth', chart);
 }
 
 function cashPanel(cash) {

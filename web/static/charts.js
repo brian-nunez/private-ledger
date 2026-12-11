@@ -13,8 +13,9 @@ export function barChart(series) {
     fill.style.inlineSize = widths[i] + '%';
     rail.setAttribute('aria-hidden', 'true');
     rail.append(fill);
-    mark.title = row.label + ' · ' + Math.round(widths[i]) + '% of chart scale';
-    mark.append(element('span', row.label), rail, money(row.value));
+    const tooltip = chartTooltip(Math.round(widths[i]) + '% of chart scale', row.value);
+    mark.tabIndex = 0;
+    mark.append(element('span', row.label), rail, money(row.value), tooltip);
     chart.append(mark);
   }
   return chart;
@@ -35,7 +36,9 @@ export function assetMix(items, labels) {
     position += share;
     const label = element('li');
     label.append(element('span', labels[item.Category] ?? item.Category), money(item.Balance));
-    label.append(element('strong', percent(item.Share)));
+    label.append(element('strong', percent(item.Share)), chartTooltip(percent(item.Share), item.Balance));
+    label.tabIndex = 0;
+    label.classList.add('mix-mark');
     legend.append(label);
   }
 
@@ -45,4 +48,11 @@ export function assetMix(items, labels) {
   ring.setAttribute('aria-hidden', 'true');
   group.append(ring, legend);
   return group;
+}
+
+function chartTooltip(relative, value) {
+  const tooltip = element('span', '', 'chart-tooltip');
+  tooltip.setAttribute('aria-hidden', 'true');
+  tooltip.append(element('span', relative), money(value));
+  return tooltip;
 }

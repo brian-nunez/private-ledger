@@ -81,3 +81,22 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid 
 .editor-status { white-space: pre-wrap; overflow-wrap: anywhere; margin-block: .5rem; font-size: .875rem; }
 .import-preview { flex-basis: 100%; min-width: 0; }
 .preview-messages { font-size: .85rem; padding-inline-start: 1rem; margin-block: .5rem; }
+
+.bar-row, .mix-mark { position: relative; }
+.growth-chart .bar-row { grid-template-columns: minmax(6rem, 12rem) minmax(2rem, 1fr) auto; }
+.chart-tooltip {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-end: 100%;
+  display: none;
+  gap: .5rem;
+  z-index: 1;
+  padding: .3rem .55rem;
+  border-radius: .3rem;
+  background: #133c35;
+  color: #fff;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.bar-row:is(:hover, :focus-visible) > .chart-tooltip,
+.mix-mark:is(:hover, :focus-visible) > .chart-tooltip { display: flex; }
