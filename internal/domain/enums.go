@@ -30,6 +30,9 @@ type AuditSource string
 // MatchMode defines how a categorization rule matches transaction descriptions.
 type MatchMode string
 
+// IncomePeriodStatus indicates whether a monthly income period is actual or projected.
+type IncomePeriodStatus string
+
 const (
 	// AccountGroupCash represents checking, savings, and cash equivalents.
 	AccountGroupCash AccountGroup = "cash"
@@ -104,6 +107,11 @@ const (
 	MatchModePrefix MatchMode = "prefix"
 	// MatchModeExact matches when text equals the pattern.
 	MatchModeExact MatchMode = "exact"
+
+	// IncomePeriodStatusActual represents a finalized actual monthly income period.
+	IncomePeriodStatusActual IncomePeriodStatus = "actual"
+	// IncomePeriodStatusProjected represents a baseline-projected monthly income period.
+	IncomePeriodStatusProjected IncomePeriodStatus = "projected"
 )
 
 // Valid reports whether g is a recognized AccountGroup.
@@ -204,6 +212,16 @@ func (a AuditSource) Valid() bool {
 func (m MatchMode) Valid() bool {
 	switch m {
 	case MatchModeContains, MatchModePrefix, MatchModeExact:
+		return true
+	default:
+		return false
+	}
+}
+
+// Valid reports whether s is a recognized IncomePeriodStatus.
+func (s IncomePeriodStatus) Valid() bool {
+	switch s {
+	case IncomePeriodStatusActual, IncomePeriodStatusProjected:
 		return true
 	default:
 		return false

@@ -17,6 +17,7 @@ type ServiceBuilder struct {
 	payStubs  PayStubRepository
 	taxonomy  TaxonomyRepository
 	rules     RuleRepository
+	income    IncomeRepository
 	observers []AuditObserver
 }
 
@@ -29,6 +30,7 @@ type Service struct {
 	payStubs  PayStubRepository
 	taxonomy  TaxonomyRepository
 	rules     RuleRepository
+	income    IncomeRepository
 	mu        sync.RWMutex
 	observers []AuditObserver
 }
@@ -42,6 +44,7 @@ func NewServiceBuilder() *ServiceBuilder {
 		payStubs:  nil,
 		taxonomy:  nil,
 		rules:     nil,
+		income:    nil,
 		observers: nil,
 	}
 }
@@ -88,6 +91,13 @@ func (b *ServiceBuilder) WithRules(rules RuleRepository) *ServiceBuilder {
 	return b
 }
 
+// WithIncome sets the IncomeRepository used for income baselines and monthly periods.
+func (b *ServiceBuilder) WithIncome(income IncomeRepository) *ServiceBuilder {
+	b.income = income
+
+	return b
+}
+
 // WithObserver registers an AuditObserver to receive emitted audit events.
 func (b *ServiceBuilder) WithObserver(observer AuditObserver) *ServiceBuilder {
 	if observer != nil {
@@ -107,44 +117,29 @@ func (b *ServiceBuilder) Build() (*Service, error) {
 		return nil, fmt.Errorf("mutation repository is required: %w", ErrInvalidConfig)
 	}
 
-	accounts := b.accounts
-	if accounts == nil {
-		if inferred, ok := b.writer.(AccountRepository); ok {
-			accounts = inferred
-		}
-	}
-
-	payStubs := b.payStubs
-	if payStubs == nil {
-		if inferred, ok := b.writer.(PayStubRepository); ok {
-			payStubs = inferred
-		}
-	}
-
-	taxonomy := b.taxonomy
-	if taxonomy == nil {
-		if inferred, ok := b.writer.(TaxonomyRepository); ok {
-			taxonomy = inferred
-		}
-	}
-
-	rules := b.rules
-	if rules == nil {
-		if inferred, ok := b.writer.(RuleRepository); ok {
-			rules = inferred
-		}
-	}
-
 	return &Service{
 		reader:    b.reader,
 		writer:    b.writer,
-		accounts:  accounts,
-		payStubs:  payStubs,
-		taxonomy:  taxonomy,
-		rules:     rules,
+		accounts:  resolveRepo(b.accounts, b.writer),
+		payStubs:  resolveRepo(b.payStubs, b.writer),
+		taxonomy:  resolveRepo(b.taxonomy, b.writer),
+		rules:     resolveRepo(b.rules, b.writer),
+		income:    resolveRepo(b.income, b.writer),
 		mu:        sync.RWMutex{},
 		observers: slices.Clone(b.observers),
 	}, nil
+}
+
+func resolveRepo[T any](explicit T, fallback any) T {
+	if any(explicit) != nil {
+		return explicit
+	}
+
+	if inferred, ok := fallback.(T); ok {
+		return inferred
+	}
+
+	return explicit
 }
 
 // Subscribe registers an AuditObserver to be notified on ledger mutations.
@@ -778,4 +773,198 @@ func (s *Service) CreateRuleFromTransaction(
 	s.notify(ev)
 
 	return rule, ev, nil
+}
+
+// GetIncomeBaseline returns the annual IncomeBaseline for year if present.
+func (s *Service) GetIncomeBaseline(
+	ctx context.Context,
+	year int,
+) (domain.IncomeBaseline, bool, error) {
+	baseline, found, err := s.income.GetIncomeBaseline(ctx, year)
+	if err != nil {
+		return domain.IncomeBaseline{}, false, fmt.Errorf("get income baseline %d: %w", year, err)
+	}
+
+	return baseline, found, nil
+}
+
+// UpsertIncomeBaseline validates and persists an annual IncomeBaseline and
+// notifies AuditObservers.
+func (s *Service) UpsertIncomeBaseline(
+	ctx context.Context,
+	baseline domain.IncomeBaseline,
+	reason string,
+) (domain.AuditEvent, error) {
+	if err := ValidateIncomeBaseline(baseline); err != nil {
+		return domain.AuditEvent{}, err
+	}
+
+	ev, err := s.income.UpsertIncomeBaseline(ctx, baseline, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf(
+			"upsert income baseline %d: %w",
+			baseline.Year,
+			err,
+		)
+	}
+
+	s.notify(ev)
+
+	return ev, nil
+}
+
+// ListMonthlyIncomePeriods returns all monthly income periods for year ordered by month ASC.
+func (s *Service) ListMonthlyIncomePeriods(
+	ctx context.Context,
+	year int,
+) ([]domain.MonthlyIncomePeriod, error) {
+	items, err := s.income.ListMonthlyIncomePeriods(ctx, year)
+	if err != nil {
+		return nil, fmt.Errorf("list monthly income periods %d: %w", year, err)
+	}
+
+	return items, nil
+}
+
+// SetMonthlyIncomeStatus transitions a monthly income period between Projected
+// and Actual states and notifies AuditObservers.
+func (s *Service) SetMonthlyIncomeStatus(
+	ctx context.Context,
+	year, month int,
+	status domain.IncomePeriodStatus,
+	reason string,
+) (domain.AuditEvent, error) {
+	if err := ValidateRateSchedulePeriod(year, month); err != nil {
+		return domain.AuditEvent{}, err
+	}
+
+	if !status.Valid() {
+		return domain.AuditEvent{}, fmt.Errorf(
+			"monthly income status %q: %w",
+			status,
+			domain.ErrInvalidEnum,
+		)
+	}
+
+	ev, err := s.income.SetMonthlyIncomeStatus(ctx, year, month, status, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf(
+			"set monthly income status %04d-%02d: %w",
+			year,
+			month,
+			err,
+		)
+	}
+
+	s.notify(ev)
+
+	return ev, nil
+}
+
+// EditMonthlyIncomeField validates and updates one editable monthly income
+// period field, pins it as manually overridden, and notifies AuditObservers.
+func (s *Service) EditMonthlyIncomeField(
+	ctx context.Context,
+	year, month int,
+	field, newValue, reason string,
+) (domain.AuditEvent, error) {
+	if err := ValidateRateSchedulePeriod(year, month); err != nil {
+		return domain.AuditEvent{}, err
+	}
+
+	if err := ValidateIncomePeriodEditableField(field); err != nil {
+		return domain.AuditEvent{}, err
+	}
+
+	ev, err := s.income.EditMonthlyIncomeField(ctx, year, month, field, newValue, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf(
+			"edit monthly income %04d-%02d field %q: %w",
+			year,
+			month,
+			field,
+			err,
+		)
+	}
+
+	s.notify(ev)
+
+	return ev, nil
+}
+
+// ResetMonthlyIncomeOverride unpins a manually overridden monthly income field
+// and notifies AuditObservers.
+func (s *Service) ResetMonthlyIncomeOverride(
+	ctx context.Context,
+	year, month int,
+	field, reason string,
+) (domain.AuditEvent, error) {
+	if err := ValidateRateSchedulePeriod(year, month); err != nil {
+		return domain.AuditEvent{}, err
+	}
+
+	if err := ValidateIncomePeriodEditableField(field); err != nil {
+		return domain.AuditEvent{}, err
+	}
+
+	ev, err := s.income.ResetMonthlyIncomeOverride(ctx, year, month, field, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf(
+			"reset monthly income %04d-%02d override %q: %w",
+			year,
+			month,
+			field,
+			err,
+		)
+	}
+
+	s.notify(ev)
+
+	return ev, nil
+}
+
+// ApplyBaselineToProjectedMonths recalculates unpinned fields of all projected
+// months for year from the saved annual IncomeBaseline and notifies AuditObservers.
+func (s *Service) ApplyBaselineToProjectedMonths(
+	ctx context.Context,
+	year int,
+	reason string,
+) ([]domain.AuditEvent, error) {
+	if err := ValidateRateSchedulePeriod(year, 1); err != nil {
+		return nil, err
+	}
+
+	events, err := s.income.ApplyBaselineToProjectedMonths(ctx, year, reason)
+	if err != nil {
+		return nil, fmt.Errorf("apply income baseline %d: %w", year, err)
+	}
+
+	for _, ev := range events {
+		s.notify(ev)
+	}
+
+	return events, nil
+}
+
+// SyncMonthlyPeriodFromPayStubs recomputes unpinned monthly income totals from
+// actual pay stubs for (year, month) and notifies AuditObservers.
+func (s *Service) SyncMonthlyPeriodFromPayStubs(
+	ctx context.Context,
+	year, month int,
+	reason string,
+) ([]domain.AuditEvent, error) {
+	if err := ValidateRateSchedulePeriod(year, month); err != nil {
+		return nil, err
+	}
+
+	events, err := s.income.SyncMonthlyPeriodFromPayStubs(ctx, year, month, reason)
+	if err != nil {
+		return nil, fmt.Errorf("sync monthly income %04d-%02d from pay stubs: %w", year, month, err)
+	}
+
+	for _, ev := range events {
+		s.notify(ev)
+	}
+
+	return events, nil
 }

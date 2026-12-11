@@ -183,7 +183,8 @@ func (b *Builder) wireController(
 		WithAccounts(repo).
 		WithPayStubs(repo).
 		WithTaxonomy(repo).
-		WithRules(repo)
+		WithRules(repo).
+		WithIncome(repo)
 	for _, observer := range auditObservers {
 		serviceBuilder = serviceBuilder.WithObserver(observer)
 	}
@@ -768,6 +769,119 @@ func (c *Controller) ApplyRules(ctx context.Context) (ledger.RuleApplyResult, er
 	}
 
 	return res, nil
+}
+
+// GetIncomeBaseline returns the annual IncomeBaseline for year if present.
+func (c *Controller) GetIncomeBaseline(
+	ctx context.Context,
+	year int,
+) (domain.IncomeBaseline, bool, error) {
+	baseline, found, err := c.ledger.GetIncomeBaseline(ctx, year)
+	if err != nil {
+		return domain.IncomeBaseline{}, false, fmt.Errorf("controller get income baseline: %w", err)
+	}
+
+	return baseline, found, nil
+}
+
+// UpsertIncomeBaseline persists an annual IncomeBaseline with audit logging.
+func (c *Controller) UpsertIncomeBaseline(
+	ctx context.Context,
+	baseline domain.IncomeBaseline,
+	reason string,
+) (domain.AuditEvent, error) {
+	ev, err := c.ledger.UpsertIncomeBaseline(ctx, baseline, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf("controller upsert income baseline: %w", err)
+	}
+
+	return ev, nil
+}
+
+// ListMonthlyIncomePeriods returns all monthly income periods for year ordered by month ASC.
+func (c *Controller) ListMonthlyIncomePeriods(
+	ctx context.Context,
+	year int,
+) ([]domain.MonthlyIncomePeriod, error) {
+	items, err := c.ledger.ListMonthlyIncomePeriods(ctx, year)
+	if err != nil {
+		return nil, fmt.Errorf("controller list monthly income periods: %w", err)
+	}
+
+	return items, nil
+}
+
+// SetMonthlyIncomeStatus transitions a monthly income period between Projected and Actual.
+func (c *Controller) SetMonthlyIncomeStatus(
+	ctx context.Context,
+	year, month int,
+	status domain.IncomePeriodStatus,
+	reason string,
+) (domain.AuditEvent, error) {
+	ev, err := c.ledger.SetMonthlyIncomeStatus(ctx, year, month, status, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf("controller set monthly income status: %w", err)
+	}
+
+	return ev, nil
+}
+
+// EditMonthlyIncomeField updates and pins one editable monthly income period field.
+func (c *Controller) EditMonthlyIncomeField(
+	ctx context.Context,
+	year, month int,
+	field, newValue, reason string,
+) (domain.AuditEvent, error) {
+	ev, err := c.ledger.EditMonthlyIncomeField(ctx, year, month, field, newValue, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf("controller edit monthly income field: %w", err)
+	}
+
+	return ev, nil
+}
+
+// ResetMonthlyIncomeOverride unpins a manually overridden monthly income field.
+func (c *Controller) ResetMonthlyIncomeOverride(
+	ctx context.Context,
+	year, month int,
+	field, reason string,
+) (domain.AuditEvent, error) {
+	ev, err := c.ledger.ResetMonthlyIncomeOverride(ctx, year, month, field, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf("controller reset monthly income override: %w", err)
+	}
+
+	return ev, nil
+}
+
+// ApplyBaselineToProjectedMonths recalculates unpinned fields of projected months
+// for year from the saved annual IncomeBaseline.
+func (c *Controller) ApplyBaselineToProjectedMonths(
+	ctx context.Context,
+	year int,
+	reason string,
+) ([]domain.AuditEvent, error) {
+	events, err := c.ledger.ApplyBaselineToProjectedMonths(ctx, year, reason)
+	if err != nil {
+		return nil, fmt.Errorf("controller apply baseline to projected months: %w", err)
+	}
+
+	return events, nil
+}
+
+// SyncMonthlyPeriodFromPayStubs recomputes unpinned monthly income totals from
+// actual pay stubs for (year, month).
+func (c *Controller) SyncMonthlyPeriodFromPayStubs(
+	ctx context.Context,
+	year, month int,
+	reason string,
+) ([]domain.AuditEvent, error) {
+	events, err := c.ledger.SyncMonthlyPeriodFromPayStubs(ctx, year, month, reason)
+	if err != nil {
+		return nil, fmt.Errorf("controller sync monthly period from pay stubs: %w", err)
+	}
+
+	return events, nil
 }
 
 func (c *Controller) notifyAuditEvents(events ...domain.AuditEvent) {

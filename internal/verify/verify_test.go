@@ -16,11 +16,15 @@ type stubReader struct {
 	latestStmts    map[string]domain.Statement
 	txByFP         map[string]domain.Transaction
 	stubByFP       map[string]domain.PayStub
+	baselines      map[int]domain.IncomeBaseline
+	ytdGross       map[int]domain.Money
 	hasArtifactErr error
 	findAccountErr error
 	latestStmtErr  error
 	findTxErr      error
 	findPayStubErr error
+	baselineErr    error
+	ytdGrossErr    error
 }
 
 func newStubReader() *stubReader {
@@ -30,6 +34,8 @@ func newStubReader() *stubReader {
 		latestStmts:   make(map[string]domain.Statement),
 		txByFP:        make(map[string]domain.Transaction),
 		stubByFP:      make(map[string]domain.PayStub),
+		baselines:     make(map[int]domain.IncomeBaseline),
+		ytdGross:      make(map[int]domain.Money),
 	}
 }
 
@@ -91,6 +97,30 @@ func (s *stubReader) FindPayStubByFingerprint(
 	ps, ok := s.stubByFP[fingerprint]
 
 	return ps, ok, nil
+}
+
+func (s *stubReader) GetIncomeBaseline(
+	_ context.Context,
+	year int,
+) (domain.IncomeBaseline, bool, error) {
+	if s.baselineErr != nil {
+		return domain.IncomeBaseline{}, false, s.baselineErr
+	}
+
+	b, ok := s.baselines[year]
+
+	return b, ok, nil
+}
+
+func (s *stubReader) YTDActualPayStubGross(
+	_ context.Context,
+	year int,
+) (domain.Money, error) {
+	if s.ytdGrossErr != nil {
+		return 0, s.ytdGrossErr
+	}
+
+	return s.ytdGross[year], nil
 }
 
 func mustDate(t *testing.T, raw string) domain.Date {
@@ -926,5 +956,123 @@ func TestReportBlockingErrorFallback(t *testing.T) {
 
 	if err := report.BlockingError(); !errors.Is(err, domain.ErrVerificationFailed) {
 		t.Fatalf("expected ErrVerificationFailed fallback, got %v", err)
+	}
+}
+
+func TestEvaluatePayStubsOASDIWageCapWarning(t *testing.T) {
+	t.Parallel()
+
+	reader := newStubReader()
+	reader.baselines[2026] = domain.IncomeBaseline{
+		Year:             2026,
+		BaseSalary:       20_000_000,
+		BonusMonth:       3,
+		PaychecksPerYear: 24,
+		SSRate:           62_000,
+		SSWageCap:        17_610_000,
+	}
+	reader.ytdGross[2026] = 17_610_000
+
+	payload := &schema.ImportPayload{
+		PayloadType: domain.PayloadTypePayStubs,
+		PayStubs: &schema.PayStubsPayload{
+			Records: []schema.PayStubRecord{
+				{
+					PayDate:        mustDate(t, "2026-11-15"),
+					Source:         "Acme Payroll",
+					StubType:       domain.StubTypePaycheck,
+					Status:         domain.StubStatusActual,
+					Gross:          800_000,
+					PreTax:         100_000,
+					FederalTax:     150_000,
+					StateTax:       40_000,
+					SocialSecurity: 49_600,
+					Medicare:       11_600,
+					Net:            448_800,
+				},
+				{
+					PayDate:        mustDate(t, "2026-11-30"),
+					Source:         "Acme Payroll",
+					StubType:       domain.StubTypePaycheck,
+					Status:         domain.StubStatusActual,
+					Gross:          800_000,
+					PreTax:         100_000,
+					FederalTax:     150_000,
+					StateTax:       40_000,
+					SocialSecurity: 0,
+					Medicare:       11_600,
+					Net:            498_400,
+				},
+				{
+					PayDate:  mustDate(t, "2026-11-30"),
+					Source:   "Dividends",
+					StubType: domain.StubTypePassive,
+					Status:   domain.StubStatusActual,
+					Gross:    50_000,
+					Net:      50_000,
+				},
+			},
+		},
+	}
+
+	report, err := verify.Evaluate(t.Context(), payload, reader)
+	if err != nil {
+		t.Fatalf("Evaluate: %v", err)
+	}
+
+	if report.HasErrors() {
+		t.Fatalf("expected zero errors, got %+v", report.Errors)
+	}
+
+	if len(report.Warnings) != 1 || report.Warnings[0].Code != verify.CodeOASDIWageCapExceeded {
+		t.Fatalf("expected 1 OASDI warning, got %+v", report.Warnings)
+	}
+}
+
+func TestEvaluatePayStubsOASDIReaderErrorsAndNoBaseline(t *testing.T) {
+	t.Parallel()
+
+	payload := &schema.ImportPayload{
+		PayloadType: domain.PayloadTypePayStubs,
+		PayStubs: &schema.PayStubsPayload{
+			Records: []schema.PayStubRecord{
+				{
+					PayDate:        mustDate(t, "2026-11-15"),
+					Source:         "Acme Payroll",
+					StubType:       domain.StubTypePaycheck,
+					Status:         domain.StubStatusActual,
+					Gross:          500_000,
+					SocialSecurity: 31_000,
+					Net:            469_000,
+				},
+			},
+		},
+	}
+
+	// No baseline -> no warning.
+	report, err := verify.Evaluate(t.Context(), payload, newStubReader())
+	if err != nil {
+		t.Fatalf("Evaluate without baseline: %v", err)
+	}
+
+	if len(report.Warnings) != 0 {
+		t.Fatalf("expected no warnings without baseline, got %+v", report.Warnings)
+	}
+
+	// GetIncomeBaseline error propagates.
+	r1 := newStubReader()
+	r1.baselineErr = errors.New("baseline db down")
+
+	if _, evalErr := verify.Evaluate(t.Context(), payload, r1); evalErr == nil {
+		t.Fatal("expected GetIncomeBaseline error")
+	}
+
+	// YTDActualPayStubGross error propagates.
+	r2 := newStubReader()
+	r2.baselines[2026] = domain.IncomeBaseline{Year: 2026, SSWageCap: 17_610_000}
+	r2.ytdGrossErr = errors.New("ytd db down")
+
+	if _, evalErr := verify.Evaluate(t.Context(), payload, r2); evalErr == nil {
+		t.Fatal("expected YTDActualPayStubGross error")
 	}
 }

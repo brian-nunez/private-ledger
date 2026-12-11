@@ -82,6 +82,40 @@ type PayStub struct {
 	UpdatedAt         string
 }
 
+// IncomeBaseline stores annual compensation assumptions used to project
+// future monthly income periods and verify OASDI wage caps.
+type IncomeBaseline struct {
+	Year             int
+	BaseSalary       Money
+	AnnualBonus      Money
+	BonusMonth       int
+	PaychecksPerYear int
+	FedRate          MicroPct
+	StateRate        MicroPct
+	SSRate           MicroPct
+	SSWageCap        Money
+	MedRate          MicroPct
+	PreTaxAnnual     Money
+}
+
+// MonthlyIncomePeriod stores one calendar month of actual or projected income
+// and tax withholdings.
+type MonthlyIncomePeriod struct {
+	Year             int
+	Month            int
+	Status           IncomePeriodStatus
+	PaychecksCount   int
+	Pay              Money
+	Bonus            Money
+	Passive          Money
+	PreTax           Money
+	Fed              Money
+	State            Money
+	SS               Money
+	Med              Money
+	OverriddenFields []string
+}
+
 // FlowType categorizes the cash-flow behavior of a transaction.
 type FlowType struct {
 	ID       string
