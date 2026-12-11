@@ -110,6 +110,67 @@ RETURNING id`
 	return nil
 }
 
+// RejectBatch atomically transitions a Staged or Verified import batch to
+// Rejected, records a manual audit event, and preserves raw_artifacts.
+func (r *Repository) RejectBatch(
+	ctx context.Context,
+	batchID string,
+	reason string,
+) (domain.AuditEvent, error) {
+	var event domain.AuditEvent
+
+	err := r.withTx(ctx, "reject batch", func(ctx context.Context, tx *sql.Tx) error {
+		batch, loadErr := getBatch(ctx, tx, batchID)
+		if loadErr != nil {
+			return loadErr
+		}
+
+		if batch.State != domain.BatchStateStaged && batch.State != domain.BatchStateVerified {
+			return fmt.Errorf(
+				"cannot reject batch %q in state %q: %w",
+				batchID,
+				batch.State,
+				domain.ErrInvalidTransition,
+			)
+		}
+
+		const stmt = `UPDATE import_batches SET state = ? WHERE id = ?`
+		if _, execErr := tx.ExecContext(
+			ctx,
+			stmt,
+			string(domain.BatchStateRejected),
+			batchID,
+		); execErr != nil {
+			return fmt.Errorf("update rejected batch %q: %w", batchID, execErr)
+		}
+
+		ev, auditErr := r.insertAuditEventTx(ctx, tx, domain.AuditEvent{
+			ID:         "",
+			EntityType: "import_batch",
+			EntityID:   batchID,
+			FieldName:  "state",
+			OldValue:   string(batch.State),
+			NewValue:   string(domain.BatchStateRejected),
+			Reason:     reason,
+			Source:     domain.AuditSourceManual,
+			BatchID:    batchID,
+			CreatedAt:  nowUTC(),
+		})
+		if auditErr != nil {
+			return auditErr
+		}
+
+		event = ev
+
+		return nil
+	})
+	if err != nil {
+		return domain.AuditEvent{}, err
+	}
+
+	return event, nil
+}
+
 // GetBatchWithArtifact loads an import batch alongside its immutable raw artifact.
 func (r *Repository) GetBatchWithArtifact(
 	ctx context.Context,

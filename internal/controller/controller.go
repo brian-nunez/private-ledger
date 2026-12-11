@@ -59,6 +59,21 @@ type VerificationReport = verify.Report
 // VaultIntegrityReport aliases ledger.VaultIntegrityReport for thin entry points.
 type VaultIntegrityReport = ledger.VaultIntegrityReport
 
+// DiffSummary aliases verify.DiffSummary for thin entry points.
+type DiffSummary = verify.DiffSummary
+
+// AccountBalanceDiff aliases verify.AccountBalanceDiff for thin entry points.
+type AccountBalanceDiff = verify.AccountBalanceDiff
+
+// StageResult aliases ingest.StageResult for thin entry points.
+type StageResult = ingest.StageResult
+
+// CommitResult aliases ingest.CommitResult for thin entry points.
+type CommitResult = ingest.CommitResult
+
+// BatchDetail aliases ingest.BatchDetail for thin entry points.
+type BatchDetail = ingest.BatchDetail
+
 // ImportResult reports the outcome of staging, verifying, and committing an
 // import payload.
 type ImportResult struct {
@@ -254,6 +269,81 @@ func (c *Controller) Verify(
 	}
 
 	return res, nil
+}
+
+// Diff runs Decode -> Upcast -> Verify and computes pre-commit account balance
+// deltas without writing any rows to storage.
+func (c *Controller) Diff(
+	ctx context.Context,
+	format string,
+	raw []byte,
+	filename string,
+) (*DiffSummary, error) {
+	diff, err := c.pipeline.Diff(ctx, format, raw, filename)
+	if err != nil {
+		return nil, fmt.Errorf("diff %s: %w", filename, err)
+	}
+
+	return diff, nil
+}
+
+// Stage decodes, persists the raw artifact and import batch, and verifies it
+// without applying canonical ledger records.
+func (c *Controller) Stage(
+	ctx context.Context,
+	format string,
+	raw []byte,
+	filename string,
+) (*StageResult, error) {
+	res, err := c.pipeline.StageAndVerify(ctx, format, raw, filename)
+	if err != nil {
+		return nil, fmt.Errorf("stage %s: %w", filename, err)
+	}
+
+	return res, nil
+}
+
+// CommitBatch atomically applies a previously verified batch to canonical
+// ledger tables and notifies AuditObservers.
+func (c *Controller) CommitBatch(ctx context.Context, batchID string) (*CommitResult, error) {
+	res, err := c.pipeline.Commit(ctx, batchID)
+	if err != nil {
+		return nil, fmt.Errorf("commit batch %s: %w", batchID, err)
+	}
+
+	c.notifyAuditEvents(res.AuditEvents...)
+
+	return res, nil
+}
+
+// RejectBatch transitions a Staged or Verified batch to Rejected, records a
+// manual audit event, preserves raw_artifacts, and notifies AuditObservers.
+func (c *Controller) RejectBatch(
+	ctx context.Context,
+	batchID, reason string,
+) (domain.ImportBatch, domain.AuditEvent, error) {
+	batch, ev, err := c.pipeline.RejectBatch(ctx, batchID, reason)
+	if err != nil {
+		return domain.ImportBatch{}, domain.AuditEvent{}, fmt.Errorf(
+			"reject batch %s: %w",
+			batchID,
+			err,
+		)
+	}
+
+	c.notifyAuditEvents(ev)
+
+	return batch, ev, nil
+}
+
+// GetBatch returns an import batch alongside its immutable raw artifact.
+func (c *Controller) GetBatch(ctx context.Context, batchID string) (BatchDetail, error) {
+	detail, err := c.pipeline.GetBatchDetail(ctx, batchID)
+	if err != nil {
+		return BatchDetail{}, fmt.Errorf("controller get batch %s: %w", batchID, err)
+	}
+
+	return detail, nil
 }
 
 // Import stages and verifies raw bytes, committing atomically when zero
