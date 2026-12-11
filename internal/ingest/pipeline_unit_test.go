@@ -63,6 +63,20 @@ func (r *fakeReader) FindPayStubByFingerprint(
 	return domain.PayStub{}, false, r.err
 }
 
+func (r *fakeReader) GetIncomeBaseline(
+	_ context.Context,
+	_ int,
+) (domain.IncomeBaseline, bool, error) {
+	return domain.IncomeBaseline{}, false, r.err
+}
+
+func (r *fakeReader) YTDActualPayStubGross(
+	_ context.Context,
+	_ int,
+) (domain.Money, error) {
+	return 0, r.err
+}
+
 type fakeBatchStore struct {
 	stageErr          error
 	updateStateErr    error

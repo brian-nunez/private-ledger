@@ -203,6 +203,44 @@ type RuleRepository interface {
 	) (domain.CategorizationRule, domain.AuditEvent, error)
 }
 
+// IncomeRepository provides audited persistence for annual income baselines
+// and monthly income periods.
+type IncomeRepository interface {
+	GetIncomeBaseline(ctx context.Context, year int) (domain.IncomeBaseline, bool, error)
+	UpsertIncomeBaseline(
+		ctx context.Context,
+		baseline domain.IncomeBaseline,
+		reason string,
+	) (domain.AuditEvent, error)
+	ListMonthlyIncomePeriods(ctx context.Context, year int) ([]domain.MonthlyIncomePeriod, error)
+	SetMonthlyIncomeStatus(
+		ctx context.Context,
+		year, month int,
+		status domain.IncomePeriodStatus,
+		reason string,
+	) (domain.AuditEvent, error)
+	EditMonthlyIncomeField(
+		ctx context.Context,
+		year, month int,
+		field, newValue, reason string,
+	) (domain.AuditEvent, error)
+	ResetMonthlyIncomeOverride(
+		ctx context.Context,
+		year, month int,
+		field, reason string,
+	) (domain.AuditEvent, error)
+	ApplyBaselineToProjectedMonths(
+		ctx context.Context,
+		year int,
+		reason string,
+	) ([]domain.AuditEvent, error)
+	SyncMonthlyPeriodFromPayStubs(
+		ctx context.Context,
+		year, month int,
+		reason string,
+	) ([]domain.AuditEvent, error)
+}
+
 // MutationRepository performs atomic canonical ledger mutations and audit
 // logging.
 type MutationRepository interface {
@@ -283,6 +321,25 @@ const (
 	AccountFieldMonthlyContribCents = "monthly_contrib_cents"
 	// AccountFieldCurrentBalanceCents is the editable account current_balance_cents field.
 	AccountFieldCurrentBalanceCents = "current_balance_cents"
+
+	// IncomePeriodFieldPaychecksCount is the editable monthly paychecks_count field.
+	IncomePeriodFieldPaychecksCount = "paychecks_count"
+	// IncomePeriodFieldPayCents is the editable monthly pay_cents field.
+	IncomePeriodFieldPayCents = "pay_cents"
+	// IncomePeriodFieldBonusCents is the editable monthly bonus_cents field.
+	IncomePeriodFieldBonusCents = "bonus_cents"
+	// IncomePeriodFieldPassiveCents is the editable monthly passive_cents field.
+	IncomePeriodFieldPassiveCents = "passive_cents"
+	// IncomePeriodFieldPreTaxCents is the editable monthly pre_tax_cents field.
+	IncomePeriodFieldPreTaxCents = "pre_tax_cents"
+	// IncomePeriodFieldFedCents is the editable monthly fed_cents field.
+	IncomePeriodFieldFedCents = "fed_cents"
+	// IncomePeriodFieldStateCents is the editable monthly state_cents field.
+	IncomePeriodFieldStateCents = "state_cents"
+	// IncomePeriodFieldSSCents is the editable monthly ss_cents field.
+	IncomePeriodFieldSSCents = "ss_cents"
+	// IncomePeriodFieldMedCents is the editable monthly med_cents field.
+	IncomePeriodFieldMedCents = "med_cents"
 )
 
 var (

@@ -348,9 +348,13 @@ func (r *Repository) ListAuditEvents(
 	return readRows(ctx, db, "audit events", query, scanAuditEvent, args...)
 }
 
+type rowsQuerier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
 func readRows[T any](
 	ctx context.Context,
-	db *sql.DB,
+	db rowsQuerier,
 	entity, query string,
 	scan func(rowScanner) (T, error),
 	args ...any,

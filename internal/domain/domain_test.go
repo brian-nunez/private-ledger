@@ -366,6 +366,11 @@ func TestEnumsValid(t *testing.T) {
 		domain.MatchModePrefix.Valid(),
 		domain.MatchModeExact.Valid(),
 	}, domain.MatchMode("bad").Valid())
+
+	assertValidEnum(t, "IncomePeriodStatus", []bool{
+		domain.IncomePeriodStatusActual.Valid(),
+		domain.IncomePeriodStatusProjected.Valid(),
+	}, domain.IncomePeriodStatus("bad").Valid())
 }
 
 func TestNewIDAndAccountKey(t *testing.T) {

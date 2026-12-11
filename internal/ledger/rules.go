@@ -2,6 +2,7 @@ package ledger
 
 import (
 	"fmt"
+	"math/big"
 	"slices"
 	"strings"
 
@@ -230,4 +231,161 @@ func MatchRule(mode domain.MatchMode, pattern, text string) bool {
 	default:
 		return false
 	}
+}
+
+// ValidateIncomePeriodEditableField checks whether field is a supported editable
+// monthly_income_periods field.
+func ValidateIncomePeriodEditableField(field string) error {
+	switch field {
+	case IncomePeriodFieldPaychecksCount,
+		IncomePeriodFieldPayCents,
+		IncomePeriodFieldBonusCents,
+		IncomePeriodFieldPassiveCents,
+		IncomePeriodFieldPreTaxCents,
+		IncomePeriodFieldFedCents,
+		IncomePeriodFieldStateCents,
+		IncomePeriodFieldSSCents,
+		IncomePeriodFieldMedCents:
+		return nil
+	default:
+		return fmt.Errorf("monthly income field %q: %w", field, ErrInvalidField)
+	}
+}
+
+// ValidateIncomeBaseline checks year, bonus month, paychecks_per_year, amounts,
+// and rates on an annual IncomeBaseline.
+func ValidateIncomeBaseline(b domain.IncomeBaseline) error {
+	if err := ValidateRateSchedulePeriod(b.Year, b.BonusMonth); err != nil {
+		return err
+	}
+
+	if b.PaychecksPerYear <= 0 {
+		return fmt.Errorf(
+			"paychecks_per_year %d must be positive: %w",
+			b.PaychecksPerYear,
+			domain.ErrInvalidMoney,
+		)
+	}
+
+	if b.BaseSalary < 0 || b.AnnualBonus < 0 || b.SSWageCap < 0 || b.PreTaxAnnual < 0 {
+		return fmt.Errorf(
+			"income baseline amounts must be non-negative: %w",
+			domain.ErrInvalidMoney,
+		)
+	}
+
+	if b.FedRate < 0 || b.StateRate < 0 || b.SSRate < 0 || b.MedRate < 0 {
+		return fmt.Errorf("income baseline rates must be non-negative: %w", domain.ErrInvalidRate)
+	}
+
+	return nil
+}
+
+// ApplyMicroPct computes round(amount * rate / 1_000_000) using exact integer
+// math with half-up rounding for non-negative inputs.
+func ApplyMicroPct(amount domain.Money, rate domain.MicroPct) domain.Money {
+	const (
+		microPctHundred = 1_000_000
+		halfDivisor     = 2
+	)
+
+	if amount <= 0 || rate <= 0 {
+		return 0
+	}
+
+	num := new(big.Int).Mul(big.NewInt(int64(amount)), big.NewInt(int64(rate)))
+	den := big.NewInt(microPctHundred)
+	half := big.NewInt(microPctHundred / halfDivisor)
+	num.Add(num, half)
+	num.Quo(num, den)
+
+	return domain.Money(num.Int64())
+}
+
+// ProjectMonthlyIncomePeriod recalculates unpinned fields of a projected
+// MonthlyIncomePeriod from baseline given cumulative prior YTD FICA wages.
+func ProjectMonthlyIncomePeriod(
+	existing domain.MonthlyIncomePeriod,
+	baseline domain.IncomeBaseline,
+	priorYTDWages domain.Money,
+) domain.MonthlyIncomePeriod {
+	out := existing
+
+	if !IsFieldOverridden(existing.OverriddenFields, IncomePeriodFieldPayCents) {
+		out.Pay = projectPeriodicMoney(
+			baseline.BaseSalary,
+			existing.PaychecksCount,
+			baseline.PaychecksPerYear,
+		)
+	}
+
+	if !IsFieldOverridden(existing.OverriddenFields, IncomePeriodFieldBonusCents) {
+		if existing.Month == baseline.BonusMonth {
+			out.Bonus = baseline.AnnualBonus
+		} else {
+			out.Bonus = 0
+		}
+	}
+
+	if !IsFieldOverridden(existing.OverriddenFields, IncomePeriodFieldPreTaxCents) {
+		out.PreTax = projectPeriodicMoney(
+			baseline.PreTaxAnnual,
+			existing.PaychecksCount,
+			baseline.PaychecksPerYear,
+		)
+	}
+
+	taxable := max(out.Pay+out.Bonus+out.Passive-out.PreTax, 0)
+	if !IsFieldOverridden(existing.OverriddenFields, IncomePeriodFieldFedCents) {
+		out.Fed = ApplyMicroPct(taxable, baseline.FedRate)
+	}
+
+	if !IsFieldOverridden(existing.OverriddenFields, IncomePeriodFieldStateCents) {
+		out.State = ApplyMicroPct(taxable, baseline.StateRate)
+	}
+
+	ficaWages := out.Pay + out.Bonus
+	if !IsFieldOverridden(existing.OverriddenFields, IncomePeriodFieldSSCents) {
+		out.SS = ApplyMicroPct(
+			cappedOASDIWages(ficaWages, priorYTDWages, baseline.SSWageCap),
+			baseline.SSRate,
+		)
+	}
+
+	if !IsFieldOverridden(existing.OverriddenFields, IncomePeriodFieldMedCents) {
+		out.Med = ApplyMicroPct(ficaWages, baseline.MedRate)
+	}
+
+	return out
+}
+
+func projectPeriodicMoney(annual domain.Money, paychecksCount, paychecksPerYear int) domain.Money {
+	const monthsPerYear = 12
+
+	if paychecksCount > 0 {
+		return roundDivNonNegative(int64(paychecksCount)*int64(annual), int64(paychecksPerYear))
+	}
+
+	return roundDivNonNegative(int64(annual), monthsPerYear)
+}
+
+func roundDivNonNegative(num, den int64) domain.Money {
+	return domain.Money((num + den/2) / den)
+}
+
+func cappedOASDIWages(monthWages, priorYTD, capLimit domain.Money) domain.Money {
+	if capLimit <= 0 {
+		return monthWages
+	}
+
+	remaining := capLimit - priorYTD
+	if remaining <= 0 {
+		return 0
+	}
+
+	if monthWages > remaining {
+		return remaining
+	}
+
+	return monthWages
 }

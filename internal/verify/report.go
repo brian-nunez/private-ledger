@@ -30,6 +30,14 @@ type ExistingDataReader interface {
 		ctx context.Context,
 		fingerprint string,
 	) (domain.PayStub, bool, error)
+	GetIncomeBaseline(
+		ctx context.Context,
+		year int,
+	) (domain.IncomeBaseline, bool, error)
+	YTDActualPayStubGross(
+		ctx context.Context,
+		year int,
+	) (domain.Money, error)
 }
 
 // Issue describes a single blocking error or non-blocking warning produced
@@ -94,6 +102,9 @@ const (
 	CodePayStubMathMismatch = "pay_stub_math_mismatch"
 	// CodeNegativeWithholding indicates a negative pay stub withholding amount.
 	CodeNegativeWithholding = "negative_withholding"
+	// CodeOASDIWageCapExceeded indicates Social Security withholding on a pay stub
+	// after cumulative YTD wages have already reached the annual OASDI wage cap.
+	CodeOASDIWageCapExceeded = "oasdi_wage_cap_exceeded"
 
 	kindTransaction = "transaction"
 	kindPayStub     = "pay_stub"

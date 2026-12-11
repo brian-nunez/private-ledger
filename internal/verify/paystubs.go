@@ -28,6 +28,7 @@ func evaluatePayStubs(
 	}
 
 	seen := make(map[string]struct{}, len(payload.Records))
+	trackers := make(map[int]*oasdiYearTracker)
 
 	for i, rec := range payload.Records {
 		prefix := fmt.Sprintf("records[%d]", i)
@@ -57,9 +58,95 @@ func evaluatePayStubs(
 		if err := classifyPayStub(ctx, fp, rec.Source, reader, report); err != nil {
 			return err
 		}
+
+		if err := checkOASDIWageCap(ctx, rec, prefix, reader, trackers, report); err != nil {
+			return err
+		}
 	}
 
 	return nil
+}
+
+type oasdiYearTracker struct {
+	baseline    domain.IncomeBaseline
+	hasBaseline bool
+	ytdGross    domain.Money
+}
+
+func checkOASDIWageCap(
+	ctx context.Context,
+	rec schema.PayStubRecord,
+	prefix string,
+	reader ExistingDataReader,
+	trackers map[int]*oasdiYearTracker,
+	report *Report,
+) error {
+	if rec.PayDate.IsZero() || rec.StubType == domain.StubTypePassive {
+		return nil
+	}
+
+	year := rec.PayDate.Year()
+
+	tracker, ok := trackers[year]
+	if !ok {
+		loaded, err := loadOASDITracker(ctx, year, reader)
+		if err != nil {
+			return err
+		}
+
+		tracker = loaded
+		trackers[year] = tracker
+	}
+
+	if tracker.hasBaseline && tracker.baseline.SSWageCap > 0 &&
+		rec.SocialSecurity > 0 && tracker.ytdGross >= tracker.baseline.SSWageCap {
+		report.addWarning(
+			CodeOASDIWageCapExceeded,
+			prefix+".social_security",
+			fmt.Sprintf(
+				"YTD wages %s already reached OASDI wage cap %s for %d, "+
+					"but pay stub withholds %s for social security",
+				tracker.ytdGross.Format(),
+				tracker.baseline.SSWageCap.Format(),
+				year,
+				rec.SocialSecurity.Format(),
+			),
+		)
+	}
+
+	if rec.Gross > 0 {
+		tracker.ytdGross += rec.Gross
+	}
+
+	return nil
+}
+
+func loadOASDITracker(
+	ctx context.Context,
+	year int,
+	reader ExistingDataReader,
+) (*oasdiYearTracker, error) {
+	baseline, found, err := reader.GetIncomeBaseline(ctx, year)
+	if err != nil {
+		return nil, fmt.Errorf("lookup income baseline %d: %w", year, err)
+	}
+
+	tracker := &oasdiYearTracker{
+		baseline:    baseline,
+		hasBaseline: found,
+		ytdGross:    0,
+	}
+
+	if found && baseline.SSWageCap > 0 {
+		ytd, ytdErr := reader.YTDActualPayStubGross(ctx, year)
+		if ytdErr != nil {
+			return nil, fmt.Errorf("lookup ytd pay stub gross %d: %w", year, ytdErr)
+		}
+
+		tracker.ytdGross = ytd
+	}
+
+	return tracker, nil
 }
 
 func validatePayStubRecord(rec schema.PayStubRecord, prefix string, report *Report) {
