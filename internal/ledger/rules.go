@@ -23,6 +23,26 @@ func ValidateEditableField(field string) error {
 	}
 }
 
+// ValidatePayStubEditableField checks whether field is a supported post-import
+// editable pay-stub field.
+func ValidatePayStubEditableField(field string) error {
+	switch field {
+	case PayStubFieldSource,
+		PayStubFieldStubType,
+		PayStubFieldStatus,
+		PayStubFieldGrossCents,
+		PayStubFieldPreTaxCents,
+		PayStubFieldFedCents,
+		PayStubFieldStateCents,
+		PayStubFieldSSCents,
+		PayStubFieldMedCents,
+		PayStubFieldNetCents:
+		return nil
+	default:
+		return fmt.Errorf("pay stub field %q: %w", field, ErrInvalidField)
+	}
+}
+
 // IsFieldOverridden reports whether field is currently pinned in overridden.
 func IsFieldOverridden(overridden []string, field string) bool {
 	return slices.Contains(overridden, field)

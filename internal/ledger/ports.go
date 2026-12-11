@@ -28,6 +28,43 @@ type AuditObserver interface {
 	OnAuditEvent(event domain.AuditEvent)
 }
 
+// IntegrityIssue reports a single integrity error or warning found during a
+// deep read-only vault check.
+type IntegrityIssue struct {
+	Code       string
+	EntityType string
+	EntityID   string
+	Message    string
+}
+
+// VaultIntegrityReport summarizes all read-only storage and ledger integrity
+// checks against a vault.
+type VaultIntegrityReport struct {
+	Healthy   bool
+	ChecksRun []string
+	Errors    []IntegrityIssue
+	Warnings  []IntegrityIssue
+}
+
+const (
+	// CodeSQLiteIntegrity indicates PRAGMA integrity_check did not return "ok".
+	CodeSQLiteIntegrity = "sqlite_integrity"
+	// CodeForeignKeyViolation indicates PRAGMA foreign_key_check found a violation.
+	CodeForeignKeyViolation = "foreign_key_violation"
+	// CodeMigrationChecksumMismatch indicates schema_migrations differs from embedded SQL.
+	CodeMigrationChecksumMismatch = "migration_checksum_mismatch"
+	// CodeRawArtifactChecksumMismatch indicates raw_artifacts.raw_bytes does not match sha256.
+	CodeRawArtifactChecksumMismatch = "raw_artifact_checksum_mismatch"
+	// CodeInvalidOverrideJSON indicates malformed or unknown fields in overridden_fields_json.
+	CodeInvalidOverrideJSON = "invalid_override_json"
+	// CodeBatchTimestampMissing indicates a committed or rolled-back batch lacks its timestamp.
+	CodeBatchTimestampMissing = "batch_timestamp_missing"
+	// CodeRolledBackBatchHasRows indicates a rolled-back batch still has canonical child rows.
+	CodeRolledBackBatchHasRows = "rolled_back_batch_has_rows"
+	// CodeStatementPostImportDrift indicates statement balance differs from its current transactions.
+	CodeStatementPostImportDrift = "statement_post_import_drift"
+)
+
 // ReadRepository provides read-only queries over canonical ledger tables.
 type ReadRepository interface {
 	ListAccounts(ctx context.Context) ([]domain.Account, error)
@@ -43,6 +80,7 @@ type ReadRepository interface {
 		ctx context.Context,
 		entityType, entityID string,
 	) ([]domain.AuditEvent, error)
+	CheckIntegrity(ctx context.Context) (VaultIntegrityReport, error)
 }
 
 // MutationRepository performs atomic canonical ledger mutations and audit
@@ -83,6 +121,27 @@ const (
 	FieldBucketName = "bucket_name"
 	// FieldAmountCents is the editable transaction integer-cents amount field.
 	FieldAmountCents = "amount_cents"
+
+	// PayStubFieldSource is the editable pay-stub source field.
+	PayStubFieldSource = "source"
+	// PayStubFieldStubType is the editable pay-stub stub_type field.
+	PayStubFieldStubType = "stub_type"
+	// PayStubFieldStatus is the editable pay-stub status field.
+	PayStubFieldStatus = "status"
+	// PayStubFieldGrossCents is the editable pay-stub gross_cents field.
+	PayStubFieldGrossCents = "gross_cents"
+	// PayStubFieldPreTaxCents is the editable pay-stub pre_tax_cents field.
+	PayStubFieldPreTaxCents = "pre_tax_cents"
+	// PayStubFieldFedCents is the editable pay-stub fed_cents field.
+	PayStubFieldFedCents = "fed_cents"
+	// PayStubFieldStateCents is the editable pay-stub state_cents field.
+	PayStubFieldStateCents = "state_cents"
+	// PayStubFieldSSCents is the editable pay-stub ss_cents field.
+	PayStubFieldSSCents = "ss_cents"
+	// PayStubFieldMedCents is the editable pay-stub med_cents field.
+	PayStubFieldMedCents = "med_cents"
+	// PayStubFieldNetCents is the editable pay-stub net_cents field.
+	PayStubFieldNetCents = "net_cents"
 )
 
 var (

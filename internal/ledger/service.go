@@ -284,6 +284,17 @@ func (s *Service) ListAuditEvents(
 	return events, nil
 }
 
+// CheckIntegrity executes read-only storage and canonical ledger integrity
+// checks against the vault.
+func (s *Service) CheckIntegrity(ctx context.Context) (VaultIntegrityReport, error) {
+	report, err := s.reader.CheckIntegrity(ctx)
+	if err != nil {
+		return VaultIntegrityReport{}, fmt.Errorf("check vault integrity: %w", err)
+	}
+
+	return report, nil
+}
+
 func (s *Service) notify(event domain.AuditEvent) {
 	s.mu.RLock()
 	observers := slices.Clone(s.observers)

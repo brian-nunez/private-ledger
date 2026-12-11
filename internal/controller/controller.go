@@ -56,6 +56,9 @@ type RestoreResult = sqlitevault.RestoreResult
 // verification outcomes without importing internal/verify directly.
 type VerificationReport = verify.Report
 
+// VaultIntegrityReport aliases ledger.VaultIntegrityReport for thin entry points.
+type VaultIntegrityReport = ledger.VaultIntegrityReport
+
 // ImportResult reports the outcome of staging, verifying, and committing an
 // import payload.
 type ImportResult struct {
@@ -377,6 +380,17 @@ func (c *Controller) ListAuditEvents(
 	}
 
 	return events, nil
+}
+
+// VerifyVaultIntegrity runs read-only SQLite, foreign-key, migration, raw
+// artifact checksum, override JSON, batch lifecycle, and statement drift checks.
+func (c *Controller) VerifyVaultIntegrity(ctx context.Context) (VaultIntegrityReport, error) {
+	report, err := c.ledger.CheckIntegrity(ctx)
+	if err != nil {
+		return VaultIntegrityReport{}, fmt.Errorf("controller verify vault integrity: %w", err)
+	}
+
+	return report, nil
 }
 
 func (c *Controller) notifyAuditEvents(events ...domain.AuditEvent) {
