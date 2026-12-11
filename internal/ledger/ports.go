@@ -241,6 +241,19 @@ type IncomeRepository interface {
 	) ([]domain.AuditEvent, error)
 }
 
+// CommittedBatchArtifact pairs a committed ImportBatch with its immutable
+// RawArtifact for deterministic replay verification.
+type CommittedBatchArtifact struct {
+	Batch    domain.ImportBatch
+	Artifact domain.RawArtifact
+}
+
+// ReplayArtifactReader loads committed batches and their raw artifacts in
+// deterministic chronological replay order (committed_at ASC, id ASC).
+type ReplayArtifactReader interface {
+	ListCommittedBatchesWithArtifacts(ctx context.Context) ([]CommittedBatchArtifact, error)
+}
+
 // MutationRepository performs atomic canonical ledger mutations and audit
 // logging.
 type MutationRepository interface {

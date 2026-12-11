@@ -18,6 +18,7 @@ type ServiceBuilder struct {
 	taxonomy  TaxonomyRepository
 	rules     RuleRepository
 	income    IncomeRepository
+	replay    ReplayArtifactReader
 	observers []AuditObserver
 }
 
@@ -31,6 +32,7 @@ type Service struct {
 	taxonomy  TaxonomyRepository
 	rules     RuleRepository
 	income    IncomeRepository
+	replay    ReplayArtifactReader
 	mu        sync.RWMutex
 	observers []AuditObserver
 }
@@ -45,6 +47,7 @@ func NewServiceBuilder() *ServiceBuilder {
 		taxonomy:  nil,
 		rules:     nil,
 		income:    nil,
+		replay:    nil,
 		observers: nil,
 	}
 }
@@ -98,6 +101,13 @@ func (b *ServiceBuilder) WithIncome(income IncomeRepository) *ServiceBuilder {
 	return b
 }
 
+// WithReplayReader sets the ReplayArtifactReader used for deterministic replay verification.
+func (b *ServiceBuilder) WithReplayReader(replay ReplayArtifactReader) *ServiceBuilder {
+	b.replay = replay
+
+	return b
+}
+
 // WithObserver registers an AuditObserver to receive emitted audit events.
 func (b *ServiceBuilder) WithObserver(observer AuditObserver) *ServiceBuilder {
 	if observer != nil {
@@ -125,6 +135,7 @@ func (b *ServiceBuilder) Build() (*Service, error) {
 		taxonomy:  resolveRepo(b.taxonomy, b.writer),
 		rules:     resolveRepo(b.rules, b.writer),
 		income:    resolveRepo(b.income, b.writer),
+		replay:    resolveRepo(b.replay, b.reader),
 		mu:        sync.RWMutex{},
 		observers: slices.Clone(b.observers),
 	}, nil
@@ -967,4 +978,17 @@ func (s *Service) SyncMonthlyPeriodFromPayStubs(
 	}
 
 	return events, nil
+}
+
+// ListCommittedBatchesWithArtifacts returns all committed batches alongside
+// their immutable raw artifacts ordered by committed_at ASC, id ASC.
+func (s *Service) ListCommittedBatchesWithArtifacts(
+	ctx context.Context,
+) ([]CommittedBatchArtifact, error) {
+	items, err := s.replay.ListCommittedBatchesWithArtifacts(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list committed batches with artifacts: %w", err)
+	}
+
+	return items, nil
 }

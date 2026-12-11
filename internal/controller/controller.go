@@ -44,6 +44,7 @@ type Controller struct {
 	pipeline       *ingest.Pipeline
 	ledger         *ledger.Service
 	auditObservers []ledger.AuditObserver
+	strictJSON     bool
 }
 
 // BackupResult aliases sqlitevault.BackupResult for thin entry points.
@@ -73,6 +74,15 @@ type CommitResult = ingest.CommitResult
 
 // BatchDetail aliases ingest.BatchDetail for thin entry points.
 type BatchDetail = ingest.BatchDetail
+
+// ReplayReport aliases ingest.ReplayReport for thin entry points.
+type ReplayReport = ingest.ReplayReport
+
+// ReplayDrift aliases ingest.ReplayDrift for thin entry points.
+type ReplayDrift = ingest.ReplayDrift
+
+// ReplayBatchError aliases ingest.ReplayBatchError for thin entry points.
+type ReplayBatchError = ingest.ReplayBatchError
 
 // ImportResult reports the outcome of staging, verifying, and committing an
 // import payload.
@@ -199,7 +209,8 @@ func (b *Builder) wireController(
 		WithPayStubs(repo).
 		WithTaxonomy(repo).
 		WithRules(repo).
-		WithIncome(repo)
+		WithIncome(repo).
+		WithReplayReader(repo)
 	for _, observer := range auditObservers {
 		serviceBuilder = serviceBuilder.WithObserver(observer)
 	}
@@ -214,6 +225,7 @@ func (b *Builder) wireController(
 		pipeline:       pipeline,
 		ledger:         svc,
 		auditObservers: auditObservers,
+		strictJSON:     b.strictJSON,
 	}, nil
 }
 
@@ -344,6 +356,167 @@ func (c *Controller) GetBatch(ctx context.Context, batchID string) (BatchDetail,
 	}
 
 	return detail, nil
+}
+
+// ReplayVerify replays all committed raw_artifacts chronologically into an
+// ephemeral :memory: vault and compares the resulting canonical ledger against
+// the live vault without mutating the live vault.
+func (c *Controller) ReplayVerify(ctx context.Context) (ReplayReport, error) {
+	return c.replayVerifyWith(ctx, c.openEphemeralVault, loadReplaySnapshot)
+}
+
+func (c *Controller) openEphemeralVault(ctx context.Context) (*Controller, error) {
+	return NewBuilder().
+		WithVaultPath(":memory:").
+		WithStrictJSON(c.strictJSON).
+		Build(ctx)
+}
+
+func (c *Controller) replayVerifyWith(
+	ctx context.Context,
+	openEphemeral func(ctx context.Context) (*Controller, error),
+	loadSnap func(ctx context.Context, svc *ledger.Service) (ingest.ReplaySnapshot, error),
+) (ReplayReport, error) {
+	batches, err := c.ledger.ListCommittedBatchesWithArtifacts(ctx)
+	if err != nil {
+		return ReplayReport{}, fmt.Errorf("controller replay verify list batches: %w", err)
+	}
+
+	ephemeral, err := openEphemeral(ctx)
+	if err != nil {
+		return ReplayReport{}, fmt.Errorf("controller replay verify open ephemeral vault: %w", err)
+	}
+
+	defer func() { _ = ephemeral.Close() }()
+
+	replayed, batchErrs := replayBatches(ctx, ephemeral, batches)
+
+	liveSnap, err := loadSnap(ctx, c.ledger)
+	if err != nil {
+		return ReplayReport{}, fmt.Errorf("controller replay verify load live snapshot: %w", err)
+	}
+
+	repSnap, err := loadSnap(ctx, ephemeral.ledger)
+	if err != nil {
+		return ReplayReport{}, fmt.Errorf(
+			"controller replay verify load replayed snapshot: %w",
+			err,
+		)
+	}
+
+	report := ingest.CompareReplaySnapshots(liveSnap, repSnap)
+	report.BatchesReplayed = replayed
+	report.BatchErrors = batchErrs
+	report.Clean = len(report.BatchErrors) == 0 && len(report.Divergences) == 0
+
+	return report, nil
+}
+
+func replayBatches(
+	ctx context.Context,
+	ephemeral *Controller,
+	batches []ledger.CommittedBatchArtifact,
+) (int, []ReplayBatchError) {
+	var (
+		replayed int
+		errs     []ReplayBatchError
+	)
+
+	for _, item := range batches {
+		if err := replaySingleBatch(ctx, ephemeral, item); err != nil {
+			errs = append(errs, ReplayBatchError{
+				BatchID:  item.Batch.ID,
+				Filename: item.Artifact.OriginalFilename,
+				Err:      err,
+			})
+
+			continue
+		}
+
+		replayed++
+	}
+
+	return replayed, errs
+}
+
+func replaySingleBatch(
+	ctx context.Context,
+	ephemeral *Controller,
+	item ledger.CommittedBatchArtifact,
+) error {
+	stageRes, err := ephemeral.pipeline.StageAndVerify(
+		ctx,
+		item.Artifact.SourceFormat,
+		item.Artifact.RawBytes,
+		item.Artifact.OriginalFilename,
+	)
+	if err != nil {
+		return fmt.Errorf("stage replay batch %s: %w", item.Batch.ID, err)
+	}
+
+	if stageRes.Report.HasErrors() {
+		return fmt.Errorf(
+			"verify replay batch %s: %w",
+			item.Batch.ID,
+			stageRes.Report.BlockingError(),
+		)
+	}
+
+	if _, comErr := ephemeral.pipeline.Commit(ctx, stageRes.Batch.ID); comErr != nil {
+		return fmt.Errorf("commit replay batch %s: %w", item.Batch.ID, comErr)
+	}
+
+	return nil
+}
+
+func loadReplaySnapshot(
+	ctx context.Context,
+	svc *ledger.Service,
+) (ingest.ReplaySnapshot, error) {
+	txs, err := svc.ListTransactions(ctx, ledger.TransactionFilter{AccountID: "", BatchID: ""})
+	if err != nil {
+		return ingest.ReplaySnapshot{}, fmt.Errorf("list transactions: %w", err)
+	}
+
+	stubs, err := svc.ListPayStubs(ctx)
+	if err != nil {
+		return ingest.ReplaySnapshot{}, fmt.Errorf("list pay stubs: %w", err)
+	}
+
+	accts, err := svc.ListAccounts(ctx)
+	if err != nil {
+		return ingest.ReplaySnapshot{}, fmt.Errorf("list accounts: %w", err)
+	}
+
+	flowTypes, err := svc.ListFlowTypes(ctx)
+	if err != nil {
+		return ingest.ReplaySnapshot{}, fmt.Errorf("list flow types: %w", err)
+	}
+
+	buckets, err := svc.ListBuckets(ctx)
+	if err != nil {
+		return ingest.ReplaySnapshot{}, fmt.Errorf("list buckets: %w", err)
+	}
+
+	groups, err := svc.ListMerchantGroups(ctx)
+	if err != nil {
+		return ingest.ReplaySnapshot{}, fmt.Errorf("list merchant groups: %w", err)
+	}
+
+	audits, err := svc.ListAuditEvents(ctx, "", "")
+	if err != nil {
+		return ingest.ReplaySnapshot{}, fmt.Errorf("list audit events: %w", err)
+	}
+
+	return ingest.ReplaySnapshot{
+		Transactions:   txs,
+		PayStubs:       stubs,
+		Accounts:       accts,
+		FlowTypes:      flowTypes,
+		Buckets:        buckets,
+		MerchantGroups: groups,
+		AuditEvents:    audits,
+	}, nil
 }
 
 // Import stages and verifies raw bytes, committing atomically when zero

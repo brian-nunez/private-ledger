@@ -641,3 +641,67 @@ func scanAuditEvent(s rowScanner) (domain.AuditEvent, error) {
 
 	return ev, nil
 }
+
+// ListCommittedBatchesWithArtifacts returns all committed import batches paired
+// with their immutable raw_artifacts in deterministic chronological replay
+// order (committed_at ASC, id ASC).
+func (r *Repository) ListCommittedBatchesWithArtifacts(
+	ctx context.Context,
+) ([]ledger.CommittedBatchArtifact, error) {
+	db, err := r.db()
+	if err != nil {
+		return nil, err
+	}
+
+	const query = `
+SELECT b.id, b.state, b.source_format, b.schema_version, b.artifact_sha256,
+       b.summary_json, b.created_at, b.committed_at, b.rolled_back_at,
+       a.sha256, a.source_format, a.schema_version, a.original_filename, a.raw_bytes, a.created_at
+FROM import_batches b
+JOIN raw_artifacts a ON a.sha256 = b.artifact_sha256
+WHERE b.state = 'committed'
+ORDER BY b.committed_at ASC, b.id ASC`
+
+	return readRows(
+		ctx,
+		db,
+		"committed batches with artifacts",
+		query,
+		scanCommittedBatchArtifact,
+	)
+}
+
+func scanCommittedBatchArtifact(s rowScanner) (ledger.CommittedBatchArtifact, error) {
+	var (
+		out          ledger.CommittedBatchArtifact
+		stateRaw     string
+		committedAt  sql.NullString
+		rolledBackAt sql.NullString
+	)
+
+	if err := s.Scan(
+		&out.Batch.ID,
+		&stateRaw,
+		&out.Batch.SourceFormat,
+		&out.Batch.SchemaVersion,
+		&out.Batch.ArtifactSHA256,
+		&out.Batch.SummaryJSON,
+		&out.Batch.CreatedAt,
+		&committedAt,
+		&rolledBackAt,
+		&out.Artifact.SHA256,
+		&out.Artifact.SourceFormat,
+		&out.Artifact.SchemaVersion,
+		&out.Artifact.OriginalFilename,
+		&out.Artifact.RawBytes,
+		&out.Artifact.CreatedAt,
+	); err != nil {
+		return ledger.CommittedBatchArtifact{}, fmt.Errorf("scan committed batch artifact: %w", err)
+	}
+
+	out.Batch.State = domain.BatchStateName(stateRaw)
+	out.Batch.CommittedAt = committedAt.String
+	out.Batch.RolledBackAt = rolledBackAt.String
+
+	return out, nil
+}
