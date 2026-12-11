@@ -115,7 +115,26 @@ func (r *Repository) resetTransactionOverrideTx(
 		return domain.AuditEvent{}, err
 	}
 
-	unpinned, removed := ledger.UnpinField(current.OverriddenFields, field)
+	return r.resetEntityOverrideTx(
+		ctx,
+		tx,
+		entityTransaction,
+		`UPDATE transactions SET overridden_fields_json = ?, updated_at = ? WHERE id = ?`,
+		txID,
+		current.OverriddenFields,
+		field,
+		reason,
+	)
+}
+
+func (r *Repository) resetEntityOverrideTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	entityType, updateSQL, entityID string,
+	currentOverrides []string,
+	field, reason string,
+) (domain.AuditEvent, error) {
+	unpinned, removed := ledger.UnpinField(currentOverrides, field)
 	if !removed {
 		var empty domain.AuditEvent
 
@@ -123,20 +142,20 @@ func (r *Repository) resetTransactionOverrideTx(
 	}
 
 	now := nowUTC()
-	if _, err = tx.ExecContext(
+	if _, err := tx.ExecContext(
 		ctx,
-		`UPDATE transactions SET overridden_fields_json = ?, updated_at = ? WHERE id = ?`,
+		updateSQL,
 		storedOverrideFields(unpinned),
 		now,
-		txID,
+		entityID,
 	); err != nil {
 		return domain.AuditEvent{}, fmt.Errorf("reset overridden field: %w", err)
 	}
 
 	return r.insertAuditEventTx(ctx, tx, domain.AuditEvent{
 		ID:         "",
-		EntityType: entityTransaction,
-		EntityID:   txID,
+		EntityType: entityType,
+		EntityID:   entityID,
 		FieldName:  field,
 		OldValue:   overrideResetOld,
 		NewValue:   overrideResetNew,

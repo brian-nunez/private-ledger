@@ -140,6 +140,40 @@ func (s *stubRepo) DeleteAccountRateSchedule(
 	return s.editEvent, s.err
 }
 
+func (s *stubRepo) GetPayStub(_ context.Context, _ string) (domain.PayStub, error) {
+	return domain.PayStub{}, s.err
+}
+
+func (s *stubRepo) ListPayStubsFiltered(
+	_ context.Context,
+	_ ledger.PayStubFilter,
+) ([]domain.PayStub, error) {
+	return nil, s.err
+}
+
+func (s *stubRepo) EditPayStubField(
+	_ context.Context,
+	_, _, _, _ string,
+) (domain.AuditEvent, error) {
+	return s.editEvent, s.err
+}
+
+func (s *stubRepo) EditPayStubAmounts(
+	_ context.Context,
+	_ string,
+	_ ledger.PayStubAmounts,
+	_ string,
+) ([]domain.AuditEvent, error) {
+	return s.ruleResult.Events, s.err
+}
+
+func (s *stubRepo) ResetPayStubOverride(
+	_ context.Context,
+	_, _, _ string,
+) (domain.AuditEvent, error) {
+	return s.resetEvent, s.err
+}
+
 func (s *stubRepo) EditTransactionField(
 	_ context.Context,
 	_, _, _, _ string,
@@ -437,6 +471,7 @@ func TestServiceErrorPathsAndEmptyEvents(t *testing.T) {
 		WithReader(errRepo).
 		WithWriter(errRepo).
 		WithAccounts(errRepo).
+		WithPayStubs(errRepo).
 		Build()
 	if err != nil {
 		t.Fatalf("Build failed: %v", err)
@@ -640,5 +675,158 @@ func TestValidateAccountAndMaskRules(t *testing.T) {
 
 	if err := ledger.ValidateMaskLast4(""); err != nil {
 		t.Errorf("ValidateMaskLast4(\"\") = %v, want nil", err)
+	}
+}
+
+func TestServicePayStubOperationsAndValidation(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	okRepo := &stubRepo{
+		editEvent:  domain.AuditEvent{ID: "ev-1"},
+		resetEvent: domain.AuditEvent{ID: "ev-2"},
+		ruleResult: ledger.RuleApplyResult{Events: []domain.AuditEvent{{ID: "ev-3"}}},
+	}
+
+	svc, err := ledger.NewServiceBuilder().
+		WithReader(okRepo).
+		WithWriter(okRepo).
+		WithPayStubs(okRepo).
+		Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	validAmounts := ledger.PayStubAmounts{
+		Gross: 10000, PreTax: 1000, Fed: 1000, State: 500, SS: 620, Med: 145, Net: 6735,
+	}
+
+	if _, err = svc.GetPayStub(ctx, "ps-1"); err != nil {
+		t.Fatalf("GetPayStub: %v", err)
+	}
+
+	if _, err = svc.ListPayStubsFiltered(ctx, ledger.PayStubFilter{Year: 2026}); err != nil {
+		t.Fatalf("ListPayStubsFiltered: %v", err)
+	}
+
+	if _, err = svc.EditPayStubField(
+		ctx,
+		"ps-1",
+		ledger.PayStubFieldSource,
+		"Acme",
+		"r",
+	); err != nil {
+		t.Fatalf("EditPayStubField: %v", err)
+	}
+
+	if _, err = svc.EditPayStubAmounts(ctx, "ps-1", validAmounts, "r"); err != nil {
+		t.Fatalf("EditPayStubAmounts: %v", err)
+	}
+
+	if _, err = svc.ResetPayStubOverride(ctx, "ps-1", ledger.PayStubFieldSource, "r"); err != nil {
+		t.Fatalf("ResetPayStubOverride: %v", err)
+	}
+
+	// Validation errors.
+	if _, err = svc.EditPayStubField(
+		ctx,
+		"ps-1",
+		"gross_cents",
+		"100",
+		"r",
+	); !errors.Is(
+		err,
+		ledger.ErrInvalidField,
+	) {
+		t.Fatalf("EditPayStubField non-metadata = %v, want ErrInvalidField", err)
+	}
+
+	if _, err = svc.EditPayStubAmounts(
+		ctx,
+		"ps-1",
+		ledger.PayStubAmounts{Gross: 100, PreTax: -1, Net: 101},
+		"r",
+	); !errors.Is(
+		err,
+		domain.ErrVerificationFailed,
+	) {
+		t.Fatalf("negative withholding = %v, want ErrVerificationFailed", err)
+	}
+
+	if _, err = svc.EditPayStubAmounts(
+		ctx,
+		"ps-1",
+		ledger.PayStubAmounts{Gross: 100, Net: 50},
+		"r",
+	); !errors.Is(
+		err,
+		domain.ErrVerificationFailed,
+	) {
+		t.Fatalf("math mismatch = %v, want ErrVerificationFailed", err)
+	}
+
+	if _, err = svc.ResetPayStubOverride(
+		ctx,
+		"ps-1",
+		"bad_field",
+		"r",
+	); !errors.Is(
+		err,
+		ledger.ErrInvalidField,
+	) {
+		t.Fatalf("ResetPayStubOverride bad = %v, want ErrInvalidField", err)
+	}
+}
+
+func TestServicePayStubRepositoryErrors(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	boom := errors.New("pay stub store error")
+	errRepo := &stubRepo{err: boom}
+	validAmounts := ledger.PayStubAmounts{
+		Gross: 10000, PreTax: 1000, Fed: 1000, State: 500, SS: 620, Med: 145, Net: 6735,
+	}
+
+	errSvc, err := ledger.NewServiceBuilder().WithReader(errRepo).WithWriter(errRepo).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err = errSvc.GetPayStub(ctx, "ps-1"); !errors.Is(err, boom) {
+		t.Errorf("GetPayStub err = %v", err)
+	}
+
+	if _, err = errSvc.ListPayStubsFiltered(ctx, ledger.PayStubFilter{}); !errors.Is(err, boom) {
+		t.Errorf("ListPayStubsFiltered err = %v", err)
+	}
+
+	if _, err = errSvc.EditPayStubField(
+		ctx,
+		"ps-1",
+		ledger.PayStubFieldSource,
+		"X",
+		"r",
+	); !errors.Is(
+		err,
+		boom,
+	) {
+		t.Errorf("EditPayStubField err = %v", err)
+	}
+
+	if _, err = errSvc.EditPayStubAmounts(ctx, "ps-1", validAmounts, "r"); !errors.Is(err, boom) {
+		t.Errorf("EditPayStubAmounts err = %v", err)
+	}
+
+	if _, err = errSvc.ResetPayStubOverride(
+		ctx,
+		"ps-1",
+		ledger.PayStubFieldSource,
+		"r",
+	); !errors.Is(
+		err,
+		boom,
+	) {
+		t.Errorf("ResetPayStubOverride err = %v", err)
 	}
 }

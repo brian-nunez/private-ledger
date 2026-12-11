@@ -180,7 +180,8 @@ func (b *Builder) wireController(
 	serviceBuilder := ledger.NewServiceBuilder().
 		WithReader(repo).
 		WithWriter(repo).
-		WithAccounts(repo)
+		WithAccounts(repo).
+		WithPayStubs(repo)
 	for _, observer := range auditObservers {
 		serviceBuilder = serviceBuilder.WithObserver(observer)
 	}
@@ -522,6 +523,71 @@ func (c *Controller) DeleteAccountRateSchedule(
 	event, err := c.ledger.DeleteAccountRateSchedule(ctx, accountID, year, month, reason)
 	if err != nil {
 		return domain.AuditEvent{}, fmt.Errorf("controller delete account rate schedule: %w", err)
+	}
+
+	return event, nil
+}
+
+// GetPayStub returns a single pay stub by ID.
+func (c *Controller) GetPayStub(ctx context.Context, id string) (domain.PayStub, error) {
+	ps, err := c.ledger.GetPayStub(ctx, id)
+	if err != nil {
+		return domain.PayStub{}, fmt.Errorf("controller get pay stub: %w", err)
+	}
+
+	return ps, nil
+}
+
+// ListPayStubs returns pay stubs matching filter ordered newest first.
+func (c *Controller) ListPayStubs(
+	ctx context.Context,
+	filter ledger.PayStubFilter,
+) ([]domain.PayStub, error) {
+	stubs, err := c.ledger.ListPayStubsFiltered(ctx, filter)
+	if err != nil {
+		return nil, fmt.Errorf("controller list pay stubs: %w", err)
+	}
+
+	return stubs, nil
+}
+
+// EditPayStubField updates one metadata field on a pay stub and pins its override.
+func (c *Controller) EditPayStubField(
+	ctx context.Context,
+	id, field, newValue, reason string,
+) (domain.AuditEvent, error) {
+	event, err := c.ledger.EditPayStubField(ctx, id, field, newValue, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf("controller edit pay stub field: %w", err)
+	}
+
+	return event, nil
+}
+
+// EditPayStubAmounts atomically updates monetary fields on a pay stub after
+// enforcing gross - withholdings == net, pinning changed fields.
+func (c *Controller) EditPayStubAmounts(
+	ctx context.Context,
+	id string,
+	amounts ledger.PayStubAmounts,
+	reason string,
+) ([]domain.AuditEvent, error) {
+	events, err := c.ledger.EditPayStubAmounts(ctx, id, amounts, reason)
+	if err != nil {
+		return nil, fmt.Errorf("controller edit pay stub amounts: %w", err)
+	}
+
+	return events, nil
+}
+
+// ResetPayStubOverride clears a pinned manual override on a pay stub.
+func (c *Controller) ResetPayStubOverride(
+	ctx context.Context,
+	id, field, reason string,
+) (domain.AuditEvent, error) {
+	event, err := c.ledger.ResetPayStubOverride(ctx, id, field, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf("controller reset pay stub override: %w", err)
 	}
 
 	return event, nil
