@@ -170,6 +170,7 @@ func summarizeCashFlow(months map[int]*flowMonth, rangeMonths int) ([]CashFlow, 
 	out := make([]CashFlow, 0, end-start+1)
 	for offset := range end - start + 1 {
 		month := start + offset
+
 		row, err := cashFlowRow(month, months[month], months[month-1])
 		if err != nil {
 			return nil, err
