@@ -453,3 +453,127 @@ func TestControllerErrorPaths(t *testing.T) {
 		t.Fatalf("expected context.Canceled during commit, got %v", err)
 	}
 }
+
+func TestControllerBackupAndDefaultBackupDir(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	tmpDir := t.TempDir()
+	vaultPath := filepath.Join(tmpDir, "vault.db")
+
+	ctrl, err := controller.NewBuilder().WithVaultPath(vaultPath).Build(ctx)
+	if err != nil {
+		t.Fatalf("build controller: %v", err)
+	}
+
+	defer func() {
+		if closeErr := ctrl.Close(); closeErr != nil {
+			t.Errorf("close ctrl: %v", closeErr)
+		}
+	}()
+
+	wantBackupDir := filepath.Join(tmpDir, ".backups")
+	if got := ctrl.BackupDir(); got != wantBackupDir {
+		t.Fatalf("default BackupDir() = %q, want %q", got, wantBackupDir)
+	}
+
+	raw := readGoldenFixture(t, "pay_stubs.json")
+	if _, err = ctrl.Import(ctx, raw, "pay_stubs.json"); err != nil {
+		t.Fatalf("import pay_stubs: %v", err)
+	}
+
+	backupPath := filepath.Join(tmpDir, "export.bak.db")
+
+	backupRes, err := ctrl.Backup(ctx, backupPath)
+	if err != nil {
+		t.Fatalf("Backup failed: %v", err)
+	}
+
+	if backupRes.Path != backupPath || backupRes.SchemaVersion != 1 {
+		t.Fatalf("unexpected BackupResult: %+v", backupRes)
+	}
+
+	if _, err = ctrl.Backup(ctx, backupPath); !errors.Is(err, sqlitevault.ErrDestinationExists) {
+		t.Fatalf("duplicate Backup = %v, want ErrDestinationExists", err)
+	}
+
+	memCtrl, err := controller.NewBuilder().WithVaultPath(":memory:").Build(ctx)
+	if err != nil {
+		t.Fatalf("build mem controller: %v", err)
+	}
+
+	defer func() {
+		if closeErr := memCtrl.Close(); closeErr != nil {
+			t.Errorf("close memCtrl: %v", closeErr)
+		}
+	}()
+
+	if got := memCtrl.BackupDir(); got != "" {
+		t.Fatalf("memory BackupDir() = %q, want empty", got)
+	}
+}
+
+func TestControllerRestore(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	tmpDir := t.TempDir()
+	vaultPath := filepath.Join(tmpDir, "vault.db")
+
+	ctrl, err := controller.NewBuilder().WithVaultPath(vaultPath).Build(ctx)
+	if err != nil {
+		t.Fatalf("build controller: %v", err)
+	}
+
+	raw := readGoldenFixture(t, "statement.json")
+	if _, err = ctrl.Import(ctx, raw, "statement.json"); err != nil {
+		t.Fatalf("import statement: %v", err)
+	}
+
+	backupPath := filepath.Join(tmpDir, "export.bak.db")
+
+	backupRes, err := ctrl.Backup(ctx, backupPath)
+	if err != nil {
+		t.Fatalf("Backup failed: %v", err)
+	}
+
+	if err = ctrl.Close(); err != nil {
+		t.Fatalf("close ctrl: %v", err)
+	}
+
+	restoredPath := filepath.Join(tmpDir, "restored.db")
+
+	restoreRes, err := controller.Restore(ctx, backupPath, restoredPath, "")
+	if err != nil {
+		t.Fatalf("Restore failed: %v", err)
+	}
+
+	if restoreRes.BackupSHA256 != backupRes.SHA256 {
+		t.Fatalf("Restore BackupSHA256 = %q, want %q", restoreRes.BackupSHA256, backupRes.SHA256)
+	}
+
+	restoredCtrl, err := controller.NewBuilder().WithVaultPath(restoredPath).Build(ctx)
+	if err != nil {
+		t.Fatalf("open restored vault: %v", err)
+	}
+
+	defer func() {
+		if closeErr := restoredCtrl.Close(); closeErr != nil {
+			t.Errorf("close restoredCtrl: %v", closeErr)
+		}
+	}()
+
+	txs, err := restoredCtrl.ListTransactions(ctx)
+	if err != nil || len(txs) == 0 {
+		t.Fatalf("expected restored transactions, err=%v count=%d", err, len(txs))
+	}
+
+	if _, err = controller.Restore(
+		ctx,
+		filepath.Join(tmpDir, "missing.db"),
+		restoredPath,
+		"",
+	); err == nil {
+		t.Fatal("expected Restore error for missing backup")
+	}
+}

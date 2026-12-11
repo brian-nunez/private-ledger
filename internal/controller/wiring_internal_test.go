@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -15,6 +16,17 @@ type failingVaultCloser struct {
 
 func (v failingVaultCloser) Close() error {
 	return v.err
+}
+
+func (v failingVaultCloser) BackupTo(
+	_ context.Context,
+	_ string,
+) (sqlitevault.BackupResult, error) {
+	return sqlitevault.BackupResult{}, v.err
+}
+
+func (v failingVaultCloser) BackupDir() string {
+	return ""
 }
 
 func TestWireControllerClosesVaultOnInvalidPipeline(t *testing.T) {

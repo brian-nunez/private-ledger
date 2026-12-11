@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/brian-nunez/private-ledger/internal/domain"
 	"github.com/brian-nunez/private-ledger/internal/ingest"
@@ -29,14 +31,26 @@ type Builder struct {
 	auditObservers []ledger.AuditObserver
 }
 
+type vaultHandle interface {
+	io.Closer
+	BackupTo(ctx context.Context, destPath string) (sqlitevault.BackupResult, error)
+	BackupDir() string
+}
+
 // Controller coordinates ingestion and canonical ledger operations over a
 // single opened SQLite vault.
 type Controller struct {
-	vault          io.Closer
+	vault          vaultHandle
 	pipeline       *ingest.Pipeline
 	ledger         *ledger.Service
 	auditObservers []ledger.AuditObserver
 }
+
+// BackupResult aliases sqlitevault.BackupResult for thin entry points.
+type BackupResult = sqlitevault.BackupResult
+
+// RestoreResult aliases sqlitevault.RestoreResult for thin entry points.
+type RestoreResult = sqlitevault.RestoreResult
 
 // VerificationReport aliases verify.Report so thin entry points can inspect
 // verification outcomes without importing internal/verify directly.
@@ -117,9 +131,19 @@ func (b *Builder) Build(ctx context.Context) (*Controller, error) {
 }
 
 func (b *Builder) openVault(ctx context.Context) (*sqlitevault.Vault, error) {
+	vaultPath := strings.TrimSpace(b.vaultPath)
+
+	backupDir := strings.TrimSpace(b.backupDir)
+	if backupDir == "" &&
+		vaultPath != "" &&
+		vaultPath != ":memory:" &&
+		!strings.HasPrefix(vaultPath, "file::memory:") {
+		backupDir = filepath.Join(filepath.Dir(vaultPath), ".backups")
+	}
+
 	vault, err := sqlitevault.NewVaultBuilder().
-		WithPath(b.vaultPath).
-		WithBackupDir(b.backupDir).
+		WithPath(vaultPath).
+		WithBackupDir(backupDir).
 		Build()
 	if err != nil {
 		return nil, fmt.Errorf("build vault: %w", err)
@@ -133,7 +157,7 @@ func (b *Builder) openVault(ctx context.Context) (*sqlitevault.Vault, error) {
 }
 
 func (b *Builder) wireController(
-	vault io.Closer,
+	vault vaultHandle,
 	repo *sqlite.Repository,
 	decoder adaptors.Decoder,
 	setupErr error,
@@ -177,6 +201,36 @@ func (c *Controller) Close() error {
 	}
 
 	return nil
+}
+
+// BackupDir returns the configured backup directory for the open vault.
+func (c *Controller) BackupDir() string {
+	return c.vault.BackupDir()
+}
+
+// Backup creates a verified standalone SQLite backup of the open vault at
+// destPath.
+func (c *Controller) Backup(ctx context.Context, destPath string) (BackupResult, error) {
+	res, err := c.vault.BackupTo(ctx, destPath)
+	if err != nil {
+		return BackupResult{}, fmt.Errorf("controller backup: %w", err)
+	}
+
+	return res, nil
+}
+
+// Restore verifies backupPath and atomically restores it to targetPath, saving
+// a pre-restore copy of any existing target vault.
+func Restore(
+	ctx context.Context,
+	backupPath, targetPath, preRestoreBackupDir string,
+) (RestoreResult, error) {
+	res, err := sqlitevault.Restore(ctx, backupPath, targetPath, preRestoreBackupDir)
+	if err != nil {
+		return RestoreResult{}, fmt.Errorf("controller restore: %w", err)
+	}
+
+	return res, nil
 }
 
 // Verify runs Decode -> Upcast -> Verify in dry-run mode without mutating
