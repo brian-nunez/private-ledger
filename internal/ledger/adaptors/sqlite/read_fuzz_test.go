@@ -112,7 +112,13 @@ func FuzzListTransactionsRejectsReversedDates(f *testing.F) {
 			DateTo:   to,
 		})
 		if rows != nil || !errors.Is(err, domain.ErrInvalidDate) {
-			t.Fatalf("reversed dates %q to %q returned rows=%v, error=%v", fromRaw, toRaw, rows, err)
+			t.Fatalf(
+				"reversed dates %q to %q returned rows=%v, error=%v",
+				fromRaw,
+				toRaw,
+				rows,
+				err,
+			)
 		}
 	})
 }
