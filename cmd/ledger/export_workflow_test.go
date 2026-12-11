@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -49,5 +50,25 @@ func TestCLIExportKindsAndOutputFile(t *testing.T) {
 	bundle, err := os.ReadFile(dest)
 	if err != nil || !json.Valid(bundle) {
 		t.Fatalf("exported bundle: %v, bytes=%q", err, bundle)
+	}
+}
+
+func TestPublishExportKeepsDestinationAbsentOnWriteError(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "export.json")
+	writeErr := errors.New("disk write failed")
+
+	err := publishExport(dest, func(tmp *os.File) error {
+		return errors.Join(writeErr, tmp.Close())
+	})
+	if !errors.Is(err, writeErr) {
+		t.Fatalf("publish returned %v, want %v", err, writeErr)
+	}
+
+	files, err := os.ReadDir(dir)
+	if err != nil || len(files) != 0 {
+		t.Fatalf("failed export left files in destination directory: %v (%v)", files, err)
 	}
 }

@@ -3,13 +3,16 @@ package main
 import (
 	"bytes"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/brian-nunez/private-ledger/internal/domain"
 )
 
 func TestCLITableOutputErrors(t *testing.T) {
 	t.Parallel()
 
-	for _, command := range []string{"diff", "stage", "commit", "reject", "backup", "restore", "check", "replay-verify", "taxonomy", "rules", "export"} {
+	for _, command := range []string{"diff", "stage", "commit", "reject", "backup", "restore", "check", "replay-verify", "taxonomy", "rules", "export", "income", "export-stdout"} {
 		t.Run(command, func(t *testing.T) {
 			t.Parallel()
 
@@ -81,6 +84,17 @@ func cliWriterWorkflowArgs(t *testing.T, command, vault, dir string) []string {
 		return append(args, "--from", backup)
 	case "rules":
 		return append(args, "--apply")
+	case "income":
+		runCLIExpectJSONOK(t, "batches", "batches", "--format", "json", "--vault", vault)
+		execFixtureSQL(
+			t,
+			vault,
+			"INSERT INTO income_baselines (year,base_salary_cents,bonus_month,paychecks_per_year) VALUES (2026,12000000,12,12)",
+		)
+
+		return append(args, "--year", "2026", "--apply-baseline")
+	case "export-stdout":
+		return []string{"export", "--vault", vault, "--kind", "transactions"}
 	case "export":
 		return append(
 			args,
@@ -129,5 +143,66 @@ func TestCLIDamagedVaultReadFailures(t *testing.T) {
 				t.Fatalf("%v on damaged vault: code=%d stderr=%q", tc.args, code, stderr)
 			}
 		})
+	}
+}
+
+func TestWriteResetOverrideReportsTableFailure(t *testing.T) {
+	t.Parallel()
+
+	event := domain.AuditEvent{ID: "reset"}
+
+	var out bytes.Buffer
+
+	if err := writeResetOverride(
+		&out,
+		formatTable,
+		"transaction",
+		"tx",
+		"display_description",
+		event,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(out.String(), "audit=reset") {
+		t.Fatalf("missing audit ID: %s", out.String())
+	}
+
+	writer := &nthFailWriter{failOn: 1}
+	if err := writeResetOverride(
+		writer,
+		formatTable,
+		"transaction",
+		"tx",
+		"display_description",
+		event,
+	); err == nil {
+		t.Fatal("failed write reported success")
+	}
+}
+
+func TestCLIIntegrityAndReplayReportCorruptedArtifact(t *testing.T) {
+	t.Parallel()
+
+	vault := filepath.Join(t.TempDir(), "vault.db")
+	runCLIExpectJSONOK(t, "import", "import", "--format", "json", "--vault", vault,
+		goldenFixturePath(t, "statement.json"))
+
+	execFixtureSQL(t, vault, "UPDATE raw_artifacts SET raw_bytes = X'7B7D'")
+
+	for _, command := range []string{"check", "replay-verify"} {
+		for _, format := range []string{"json", "table"} {
+			code, stdout, stderr := runCLI(t, command, "--format", format, "--vault", vault)
+			if code != exitVerification || !strings.Contains(stdout+stderr, "failed") {
+				t.Fatalf(
+					"%s %s: code=%d stdout=%q stderr=%q",
+					command,
+					format,
+					code,
+					stdout,
+					stderr,
+				)
+			}
+		}
 	}
 }

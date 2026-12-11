@@ -156,3 +156,43 @@ func TestCLIIncomeAppliesBaselineAndPreservesActuals(t *testing.T) {
 		t.Fatalf("apply baseline in table mode: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 }
+
+func TestCLIRendersPopulatedLedgerInBothFormats(t *testing.T) {
+	t.Parallel()
+
+	vault := filepath.Join(t.TempDir(), "vault.db")
+	runCLIExpectJSONOK(t, "import", "import", "--format", "json", "--vault", vault,
+		goldenFixturePath(t, "pay_stubs.json"))
+	execFixtureSQL(t, vault, `
+		INSERT INTO categorization_rules (id, pattern, match_mode) VALUES ('sample-rule', 'Market', 'contains');
+		INSERT INTO monthly_income_periods (year, month, status, pay_cents) VALUES (2026, 1, 'actual', 123400);
+		INSERT INTO audit_events (id, entity_type, entity_id, field_name, source, created_at)
+		VALUES ('sample-audit', 'transaction', 'tx', 'bucket', 'manual', '2026-01-01T00:00:00Z');
+	`)
+
+	for _, args := range [][]string{
+		{"pay-stubs", "--year", "2026"}, {"rules"}, {"income", "--year", "2026"}, {"audit"},
+	} {
+		for _, format := range []string{"table", "json"} {
+			code, stdout, stderr := runCLI(
+				t,
+				append([]string{args[0], "--vault", vault, "--format", format}, args[1:]...)...)
+			if code != exitOK || stdout == "" || stderr != "" {
+				t.Fatalf("%v %s: code=%d stdout=%q stderr=%q", args, format, code, stdout, stderr)
+			}
+		}
+	}
+}
+
+func TestCLIDiffIncludesExistingBalance(t *testing.T) {
+	t.Parallel()
+
+	vault := filepath.Join(t.TempDir(), "vault.db")
+	statement := goldenFixturePath(t, "statement.json")
+	runCLIExpectJSONOK(t, "import", "import", "--format", "json", "--vault", vault, statement)
+
+	out := runCLIExpectJSONOK(t, "diff", "diff", "--format", "json", "--vault", vault, statement)
+	if !strings.Contains(out, `"before_balance":"15594.33"`) {
+		t.Fatalf("missing current balance: %s", out)
+	}
+}

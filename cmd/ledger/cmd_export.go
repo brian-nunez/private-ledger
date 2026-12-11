@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -204,37 +205,31 @@ func executeExport(
 }
 
 func writeFileAtomic(destPath string, data []byte) error {
-	clean := filepath.Clean(destPath)
-	parent := filepath.Dir(clean)
+	return publishExport(destPath, func(tmp *os.File) error {
+		_, err := tmp.Write(data)
 
-	tmp, err := os.CreateTemp(parent, ".ledger-export-*.tmp")
+		return errors.Join(err, tmp.Close())
+	})
+}
+
+func publishExport(destPath string, write func(*os.File) error) (err error) {
+	clean := filepath.Clean(destPath)
+
+	tmp, err := os.CreateTemp(filepath.Dir(clean), ".ledger-export-*.tmp")
 	if err != nil {
 		return fmt.Errorf("create temp export file: %w", err)
 	}
 
 	tmpPath := tmp.Name()
 
-	if _, writeErr := tmp.Write(data); writeErr != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
+	defer func() { err = errors.Join(err, os.Remove(tmpPath)) }()
 
-		return fmt.Errorf("write temp export file: %w", writeErr)
+	if err = write(tmp); err != nil {
+		return fmt.Errorf("stage export file: %w", err)
 	}
 
-	if closeErr := tmp.Close(); closeErr != nil {
-		_ = os.Remove(tmpPath)
-
-		return fmt.Errorf("close temp export file: %w", closeErr)
-	}
-
-	if linkErr := os.Link(tmpPath, clean); linkErr != nil {
-		_ = os.Remove(tmpPath)
-
-		return fmt.Errorf("publish export file: %w", linkErr)
-	}
-
-	if err = os.Remove(tmpPath); err != nil {
-		return fmt.Errorf("remove temporary export link: %w", err)
+	if err = os.Link(tmpPath, clean); err != nil {
+		return fmt.Errorf("publish export file: %w", err)
 	}
 
 	return nil

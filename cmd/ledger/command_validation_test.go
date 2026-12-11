@@ -50,6 +50,7 @@ func TestCLIVaultAndImportOptionErrors(t *testing.T) {
 		{"stage", "--input-format", "unknown", statement},
 		{"export", "--kind", "bundle", "--output-format", "csv"},
 		{"export", "--kind", "unknown"},
+		{"export"},
 		{"export", "--kind", "transactions", "--output-format", "unknown"},
 		{"backup"},
 		{"restore"},
@@ -158,5 +159,76 @@ func TestCLILedgerCommandsReportVaultOpenErrors(t *testing.T) {
 		if code != exitError || stderr == "" {
 			t.Fatalf("%v: expected vault open error, got code=%d stderr=%q", args, code, stderr)
 		}
+	}
+}
+
+func TestCLIIngestionReportsInputAndBatchFailures(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vault := filepath.Join(dir, "vault.db")
+	bad := filepath.Join(dir, "bad.json")
+	missing := filepath.Join(dir, "missing.json")
+
+	writeCLIWorkflowFile(t, bad, "not json")
+
+	for _, args := range [][]string{
+		{"diff", bad},
+		{"stage", bad},
+		{"diff", missing},
+		{"stage", missing},
+		{"import", "--input-format", "csv", "--profile", missing, bad},
+		{"import", "--input-format", "csv", "--profile", bad, bad},
+		{"commit", "--batch", "missing"},
+		{"reject", "--batch", "missing"},
+		{"backup", "--out", ":memory:"},
+		{"export", "--kind", "accounts", "--out", filepath.Join(missing, "output")},
+		{"income", "--year", "2026", "--apply-baseline"},
+		{"reset-override", "--entity", "pay_stub", "--id", "missing", "--field", "source"},
+		{"reset-override", "--entity", "invalid", "--id", "missing", "--field", "source"},
+	} {
+		code, _, stderr := runCLI(t, append([]string{args[0], "--vault", vault}, args[1:]...)...)
+		if code == exitOK || stderr == "" {
+			t.Fatalf("%v: code=%d stderr=%q", args, code, stderr)
+		}
+	}
+}
+
+func TestCLIStageReportsRejectedStatementInBothFormats(t *testing.T) {
+	t.Parallel()
+
+	for _, format := range []string{"table", "json"} {
+		t.Run(format, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			vault := filepath.Join(dir, "vault.db")
+			fixture := goldenFixturePath(t, "statement.json")
+
+			raw, err := os.ReadFile(fixture)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			invalid := filepath.Join(dir, "invalid.json")
+			writeCLIWorkflowFile(
+				t,
+				invalid,
+				strings.ReplaceAll(string(raw), "15594.33", "99999.33"),
+			)
+
+			code, stdout, stderr := runCLI(
+				t,
+				"stage",
+				"--vault",
+				vault,
+				"--format",
+				format,
+				invalid,
+			)
+			if code != exitVerification || !strings.Contains(stdout+stderr, "rejected") {
+				t.Fatalf("stage rejected: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+			}
+		})
 	}
 }

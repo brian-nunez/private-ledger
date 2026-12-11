@@ -93,6 +93,18 @@ func TestControllerCSVProfileHelpers(t *testing.T) {
 		t.Fatalf("ParseCSVProfile: %v", err)
 	}
 
+	if _, err = controller.NewCSVDecoderFromJSON([]byte(`{"date_layout":"bad"}`)); err == nil {
+		t.Fatal("invalid mapping was accepted")
+	}
+
+	if _, err = controller.NewCSVDecoderFromJSON([]byte(`{
+		"account": {"institution":"Chase","name":"Chk","account_group":"cash","tax_bucket":"taxable"},
+		"date_layout": "YYYY-MM-DD",
+		"columns": {"date":"Date","description":"Desc","amount":"Amt"}
+	}`)); err != nil {
+		t.Fatal(err)
+	}
+
 	if _, err = controller.NewCSVDecoder(prof); err != nil {
 		t.Fatalf("NewCSVDecoder valid: %v", err)
 	}

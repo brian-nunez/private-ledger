@@ -40,14 +40,9 @@ func resolveInputFormatAndController(
 			return nil, "", err
 		}
 
-		prof, err := controller.ParseCSVProfile(profBytes)
+		dec, err := controller.NewCSVDecoderFromJSON(profBytes)
 		if err != nil {
 			return nil, "", fmt.Errorf("load csv profile: %w", err)
-		}
-
-		dec, err := controller.NewCSVDecoder(prof)
-		if err != nil {
-			return nil, "", fmt.Errorf("init csv decoder: %w", err)
 		}
 
 		builder = builder.WithDecoder(dec)
