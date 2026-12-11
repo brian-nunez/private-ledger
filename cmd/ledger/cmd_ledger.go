@@ -70,7 +70,7 @@ func runAccounts(ctx context.Context, format string, args []string, stdout io.Wr
 func runPayStubs(ctx context.Context, format string, args []string, stdout io.Writer) error {
 	parsed, err := parseCommandArgs(
 		args,
-		map[string]bool{flagVault: true, flagYear: true, "month": true, flagBatch: true},
+		map[string]bool{flagVault: true, flagYear: true, flagMonth: true, flagBatch: true},
 		nil,
 	)
 	if err != nil {
@@ -87,7 +87,7 @@ func runPayStubs(ctx context.Context, format string, args []string, stdout io.Wr
 		return err
 	}
 
-	month, err := parseOptionalIntFlag(parsed, "month")
+	month, err := parseOptionalIntFlag(parsed, flagMonth)
 	if err != nil {
 		return err
 	}
@@ -441,12 +441,12 @@ func writeIncomePeriods(
 		items := make([]map[string]any, 0, len(periods))
 		for _, p := range periods {
 			items = append(items, map[string]any{
-				flagYear: p.Year,
-				"month":  p.Month,
-				"status": string(p.Status),
-				"pay":    p.Pay.Format(),
-				"bonus":  p.Bonus.Format(),
-				"ss":     p.SS.Format(),
+				flagYear:  p.Year,
+				flagMonth: p.Month,
+				"status":  string(p.Status),
+				"pay":     p.Pay.Format(),
+				"bonus":   p.Bonus.Format(),
+				"ss":      p.SS.Format(),
 			})
 		}
 
