@@ -314,7 +314,7 @@ func (r *Repository) GetBatch(ctx context.Context, id string) (domain.ImportBatc
 	return getBatch(ctx, db, id)
 }
 
-func getBatch(ctx context.Context, db *sql.DB, id string) (domain.ImportBatch, error) {
+func getBatch(ctx context.Context, db rowQuerier, id string) (domain.ImportBatch, error) {
 	const query = `
 SELECT id, state, source_format, schema_version, artifact_sha256,
        summary_json, created_at, committed_at, rolled_back_at

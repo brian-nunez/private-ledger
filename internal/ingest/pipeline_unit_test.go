@@ -85,6 +85,8 @@ type fakeBatchStore struct {
 	commitPayStubErr  error
 	commitSnapshotErr error
 	rollbackErr       error
+	rejectErr         error
+	rejectEvent       domain.AuditEvent
 
 	stagedArtifact domain.RawArtifact
 	stagedBatch    domain.ImportBatch
@@ -156,6 +158,14 @@ func (s *fakeBatchStore) RollbackBatch(
 	_ bool,
 ) (domain.AuditEvent, error) {
 	return domain.AuditEvent{ID: "rb-1", Source: domain.AuditSourceRollback}, s.rollbackErr
+}
+
+func (s *fakeBatchStore) RejectBatch(
+	_ context.Context,
+	_ string,
+	_ string,
+) (domain.AuditEvent, error) {
+	return s.rejectEvent, s.rejectErr
 }
 
 func mustDate(t *testing.T, raw string) domain.Date {

@@ -48,6 +48,17 @@ type BatchStore interface {
 		batchID string,
 		force bool,
 	) (domain.AuditEvent, error)
+	RejectBatch(
+		ctx context.Context,
+		batchID string,
+		reason string,
+	) (domain.AuditEvent, error)
+}
+
+// BatchDetail pairs an ImportBatch with its immutable RawArtifact.
+type BatchDetail struct {
+	Batch    domain.ImportBatch
+	Artifact domain.RawArtifact
 }
 
 // DryRunResult holds the decoded payload and verification report from DryRun.
@@ -196,6 +207,40 @@ func (p *Pipeline) DryRun(
 	return &DryRunResult{
 		Payload: payload,
 		Report:  report,
+	}, nil
+}
+
+// Diff executes Decode -> Upcast -> Verify and computes read-only account
+// balance deltas without writing to storage.
+func (p *Pipeline) Diff(
+	ctx context.Context,
+	format string,
+	raw []byte,
+	filename string,
+) (*verify.DiffSummary, error) {
+	payload, err := p.decode(format, raw, filename)
+	if err != nil {
+		return nil, err
+	}
+
+	diff, err := verify.Diff(ctx, payload, p.reader)
+	if err != nil {
+		return nil, fmt.Errorf("diff payload: %w", err)
+	}
+
+	return diff, nil
+}
+
+// GetBatchDetail returns an import batch alongside its immutable raw artifact.
+func (p *Pipeline) GetBatchDetail(ctx context.Context, batchID string) (BatchDetail, error) {
+	batchRec, artifact, err := p.store.GetBatchWithArtifact(ctx, batchID)
+	if err != nil {
+		return BatchDetail{}, fmt.Errorf("get batch detail %q: %w", batchID, err)
+	}
+
+	return BatchDetail{
+		Batch:    batchRec,
+		Artifact: artifact,
 	}, nil
 }
 
@@ -371,6 +416,44 @@ func (p *Pipeline) Reject(ctx context.Context, batchID string) (domain.ImportBat
 	p.notifyTransition(batchRec.ID, batchRec.State, batch.StateName())
 
 	return batch.Record(), nil
+}
+
+// RejectBatch transitions a Staged or Verified batch to Rejected, records a
+// manual audit event on import_batch, and preserves the linked raw artifact.
+func (p *Pipeline) RejectBatch(
+	ctx context.Context,
+	batchID string,
+	reason string,
+) (domain.ImportBatch, domain.AuditEvent, error) {
+	batchRec, _, err := p.store.GetBatchWithArtifact(ctx, batchID)
+	if err != nil {
+		return domain.ImportBatch{}, domain.AuditEvent{}, fmt.Errorf(
+			"load batch for reject: %w",
+			err,
+		)
+	}
+
+	batch, err := NewBatch(batchRec)
+	if err != nil {
+		return domain.ImportBatch{}, domain.AuditEvent{}, err
+	}
+
+	if err = batch.Reject(); err != nil {
+		return domain.ImportBatch{}, domain.AuditEvent{}, err
+	}
+
+	auditEvent, err := p.store.RejectBatch(ctx, batchID, reason)
+	if err != nil {
+		return domain.ImportBatch{}, domain.AuditEvent{}, fmt.Errorf(
+			"reject batch %q: %w",
+			batchID,
+			err,
+		)
+	}
+
+	p.notifyTransition(batchRec.ID, batchRec.State, batch.StateName())
+
+	return batch.Record(), auditEvent, nil
 }
 
 // Rollback transitions a Committed batch to RolledBack, removing its records
