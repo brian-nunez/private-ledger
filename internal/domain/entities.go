@@ -7,6 +7,7 @@ type Account struct {
 	Name           string
 	MaskLast4      string
 	AccountGroup   AccountGroup
+	Management     AccountManagement
 	TaxBucket      TaxBucket
 	RateType       RateType
 	AnnualRate     MicroPct

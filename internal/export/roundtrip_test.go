@@ -59,6 +59,7 @@ func seedFullVault(t *testing.T, repo *sqlite.Repository) {
 		Name:           "Checking",
 		MaskLast4:      "1234",
 		AccountGroup:   domain.AccountGroupCash,
+		Management:     domain.AccountManagementManaged,
 		TaxBucket:      domain.TaxBucketTaxable,
 		RateType:       domain.RateTypeAPY,
 		AnnualRate:     42_500,
@@ -336,8 +337,8 @@ func loadAccountsAndStatements(t *testing.T, db *sql.DB, snap ledger.VaultSnapsh
 		if _, err := db.ExecContext(
 			ctx,
 			`INSERT INTO accounts (id, institution, name, mask_last4, account_group, tax_bucket, rate_type,
-			 annual_rate_micro_pct, fee_micro_pct, monthly_contrib_cents, current_balance_cents, archived, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			 annual_rate_micro_pct, fee_micro_pct, monthly_contrib_cents, current_balance_cents, archived, created_at, updated_at, management)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			a.ID,
 			a.Institution,
 			a.Name,
@@ -352,6 +353,7 @@ func loadAccountsAndStatements(t *testing.T, db *sql.DB, snap ledger.VaultSnapsh
 			a.Archived,
 			a.CreatedAt,
 			a.UpdatedAt,
+			a.Management,
 		); err != nil {
 			t.Fatalf("insert account: %v", err)
 		}

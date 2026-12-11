@@ -407,7 +407,7 @@ VALUES ('first', 'A', 'Checking', 'cash', 'taxable', 'apy', '', ''),
 ALTER TABLE accounts RENAME TO saved_accounts;
 CREATE VIEW accounts AS
 SELECT id, institution, name, mask_last4, account_group, tax_bucket, rate_type,
-       annual_rate_micro_pct, fee_micro_pct, monthly_contrib_cents, archived, created_at, updated_at,
+       annual_rate_micro_pct, fee_micro_pct, monthly_contrib_cents, archived, created_at, updated_at, management,
        CASE id WHEN 'later' THEN abs(-9223372036854775808) ELSE 0 END AS current_balance_cents
 FROM saved_accounts;
 `)

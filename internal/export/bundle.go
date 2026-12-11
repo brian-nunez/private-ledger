@@ -62,6 +62,7 @@ type AccountDTO struct {
 	Name           string `json:"name"`
 	MaskLast4      string `json:"mask_last4"`
 	AccountGroup   string `json:"account_group"`
+	Management     string `json:"management,omitempty"`
 	TaxBucket      string `json:"tax_bucket"`
 	RateType       string `json:"rate_type"`
 	AnnualRatePct  string `json:"annual_rate_pct"`

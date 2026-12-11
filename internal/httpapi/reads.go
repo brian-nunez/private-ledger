@@ -161,7 +161,7 @@ func (s server) readPayStubs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out, err := s.controller.ListPayStubs(r.Context(), ledger.PayStubFilter{
+	out, err := s.controller.ListPayStubBreakdowns(r.Context(), ledger.PayStubFilter{
 		Year:     year,
 		Month:    month,
 		BatchID:  q.Get("batch"),

@@ -65,6 +65,7 @@ func accountsToDTO(in []domain.Account) []AccountDTO {
 			Name:           a.Name,
 			MaskLast4:      a.MaskLast4,
 			AccountGroup:   string(a.AccountGroup),
+			Management:     string(a.Management),
 			TaxBucket:      string(a.TaxBucket),
 			RateType:       string(a.RateType),
 			AnnualRatePct:  a.AnnualRate.Format(),

@@ -8,28 +8,6 @@ import (
 func convertStatement(
 	payload *schema.StatementPayload,
 ) (domain.Account, domain.Statement, []domain.Transaction) {
-	var rate domain.MicroPct
-	if payload.APYPct != nil {
-		rate = *payload.APYPct
-	}
-
-	acct := domain.Account{
-		ID:             "",
-		Institution:    payload.Account.Institution,
-		Name:           payload.Account.Name,
-		MaskLast4:      payload.Account.MaskLast4,
-		AccountGroup:   payload.Account.AccountGroup,
-		TaxBucket:      payload.Account.TaxBucket,
-		RateType:       domain.RateTypeAPY,
-		AnnualRate:     rate,
-		Fee:            0,
-		MonthlyContrib: 0,
-		CurrentBalance: 0,
-		Archived:       false,
-		CreatedAt:      "",
-		UpdatedAt:      "",
-	}
-
 	reconciled := payload.OpeningBalance != nil && payload.ClosingBalance != nil
 	stmt := domain.Statement{
 		ID:             "",
@@ -65,7 +43,32 @@ func convertStatement(
 		})
 	}
 
-	return acct, stmt, txs
+	return statementAccount(payload), stmt, txs
+}
+
+func statementAccount(payload *schema.StatementPayload) domain.Account {
+	var rate domain.MicroPct
+	if payload.APYPct != nil {
+		rate = *payload.APYPct
+	}
+
+	return domain.Account{
+		ID:             "",
+		Institution:    payload.Account.Institution,
+		Name:           payload.Account.Name,
+		MaskLast4:      payload.Account.MaskLast4,
+		AccountGroup:   payload.Account.AccountGroup,
+		Management:     domain.AccountManagementUnspecified,
+		TaxBucket:      payload.Account.TaxBucket,
+		RateType:       domain.RateTypeAPY,
+		AnnualRate:     rate,
+		Fee:            0,
+		MonthlyContrib: 0,
+		CurrentBalance: 0,
+		Archived:       false,
+		CreatedAt:      "",
+		UpdatedAt:      "",
+	}
 }
 
 func convertPayStubs(payload *schema.PayStubsPayload) []domain.PayStub {
@@ -112,6 +115,7 @@ func convertAccountSnapshot(payload *schema.AccountSnapshotPayload) []domain.Acc
 			Name:           entry.Name,
 			MaskLast4:      entry.MaskLast4,
 			AccountGroup:   entry.AccountGroup,
+			Management:     domain.AccountManagementUnspecified,
 			TaxBucket:      entry.TaxBucket,
 			RateType:       entry.RateType,
 			AnnualRate:     entry.AnnualRate,
