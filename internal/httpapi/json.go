@@ -113,8 +113,10 @@ func writeResult(w http.ResponseWriter, status int, result any, err error) {
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
 		writeProblem(w, http.StatusNotFound, "not_found", err.Error())
+	case errors.Is(err, domain.ErrManualOverrideConflict):
+		writeProblem(w, http.StatusConflict, "manual_override_conflict", err.Error())
 	case errors.Is(err, domain.ErrConflict), errors.Is(err, domain.ErrDuplicateArtifact),
-		errors.Is(err, domain.ErrManualOverrideConflict), errors.Is(err, domain.ErrInvalidTransition), errors.Is(err, domain.ErrInvalidState):
+		errors.Is(err, domain.ErrInvalidTransition), errors.Is(err, domain.ErrInvalidState):
 		writeProblem(w, http.StatusConflict, "conflict", err.Error())
 	case errors.Is(err, domain.ErrVerificationFailed):
 		writeProblem(w, http.StatusUnprocessableEntity, "verification_failed", err.Error())

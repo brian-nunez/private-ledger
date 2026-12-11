@@ -212,8 +212,25 @@ func validatePayStubAmounts(rec schema.PayStubRecord, prefix string, report *Rep
 		}
 	}
 
-	expectedNet := rec.Gross - rec.PreTax - rec.FederalTax - rec.StateTax -
-		rec.SocialSecurity - rec.Medicare
+	expectedNet, fits := domain.NetMoney(
+		rec.Gross,
+		rec.PreTax,
+		rec.FederalTax,
+		rec.StateTax,
+		rec.SocialSecurity,
+		rec.Medicare,
+	)
+	if !fits {
+		report.addError(
+			CodePayStubMathMismatch,
+			prefix+".net",
+			"pay stub net exceeds integer range",
+			domain.ErrVerificationFailed,
+		)
+
+		return
+	}
+
 	if expectedNet != rec.Net {
 		report.addError(
 			CodePayStubMathMismatch,

@@ -3,6 +3,7 @@ package domain
 import (
 	"fmt"
 	"math"
+	"math/big"
 	"strconv"
 	"strings"
 )
@@ -168,4 +169,18 @@ func appendDigitByte(mag uint64, ch byte, maxMag uint64, sentinel error) (uint64
 	}
 
 	return mag*moneyBase + digit, nil
+}
+
+// NetMoney subtracts deductions exactly, reporting whether the result fits Money.
+func NetMoney(gross Money, deductions ...Money) (Money, bool) {
+	exact := big.NewInt(int64(gross))
+	for _, amount := range deductions {
+		exact.Sub(exact, big.NewInt(int64(amount)))
+	}
+
+	if !exact.IsInt64() {
+		return 0, false
+	}
+
+	return Money(exact.Int64()), true
 }

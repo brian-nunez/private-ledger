@@ -5,8 +5,19 @@ export async function api(path, options = {}) {
   });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    throw new Error(body?.error?.message ?? 'HTTP ' + response.status);
+    const failure = new Error(body?.error?.message ?? 'HTTP ' + response.status);
+    failure.status = response.status;
+    failure.code = body?.error?.code;
+    throw failure;
   }
   const body = await response.json();
   return body.data ?? body;
+}
+
+export function send(path, method, data) {
+  return api(path, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: data === undefined ? undefined : JSON.stringify(data),
+  });
 }

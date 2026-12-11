@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -12,10 +13,11 @@ import (
 )
 
 type importRequest struct {
-	Filename string          `json:"filename"`
-	Format   string          `json:"format"`
-	Contents string          `json:"contents"`
-	Profile  json.RawMessage `json:"profile"`
+	Filename       string          `json:"filename"`
+	Format         string          `json:"format"`
+	Contents       string          `json:"contents"`
+	ContentsBase64 string          `json:"contents_base64"`
+	Profile        json.RawMessage `json:"profile"`
 }
 
 func (s server) importHandler(operation string) http.HandlerFunc {
@@ -25,7 +27,8 @@ func (s server) importHandler(operation string) http.HandlerFunc {
 			return
 		}
 
-		if strings.TrimSpace(input.Contents) == "" || strings.TrimSpace(input.Filename) == "" {
+		raw, valid := importBytes(w, input)
+		if !valid {
 			writeProblem(
 				w,
 				http.StatusBadRequest,
@@ -49,8 +52,35 @@ func (s server) importHandler(operation string) http.HandlerFunc {
 
 		defer closeController()
 
-		s.runImport(w, r, ctrl, operation, input)
+		s.runImport(w, r, ctrl, operation, input, raw)
 	}
+}
+
+func importBytes(w http.ResponseWriter, input importRequest) ([]byte, bool) {
+	if strings.TrimSpace(input.Filename) == "" ||
+		(input.Contents == "") == (input.ContentsBase64 == "") {
+		writeProblem(
+			w,
+			http.StatusBadRequest,
+			"invalid_import",
+			"filename and exactly one contents representation are required",
+		)
+
+		return nil, false
+	}
+
+	if input.ContentsBase64 == "" {
+		return []byte(input.Contents), true
+	}
+
+	raw, err := base64.StdEncoding.DecodeString(input.ContentsBase64)
+	if err != nil {
+		writeProblem(w, http.StatusBadRequest, "invalid_import", "contents_base64 is invalid")
+
+		return nil, false
+	}
+
+	return raw, true
 }
 
 func (s server) importController(
@@ -82,9 +112,10 @@ func (s server) runImport(
 	ctrl *controller.Controller,
 	operation string,
 	input importRequest,
+	raw []byte,
 ) {
 	ctx := r.Context()
-	raw, name := []byte(input.Contents), filepath.Base(input.Filename)
+	name := filepath.Base(input.Filename)
 
 	switch operation {
 	case "diff":
