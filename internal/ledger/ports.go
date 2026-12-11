@@ -83,6 +83,50 @@ type ReadRepository interface {
 	CheckIntegrity(ctx context.Context) (VaultIntegrityReport, error)
 }
 
+// AccountRepository provides audited account and monthly rate-schedule storage.
+type AccountRepository interface {
+	GetAccount(ctx context.Context, id string) (domain.Account, error)
+	CreateAccount(
+		ctx context.Context,
+		acct domain.Account,
+		reason string,
+	) (domain.Account, domain.AuditEvent, error)
+	EditAccountField(
+		ctx context.Context,
+		accountID, field, newValue, reason string,
+	) (domain.AuditEvent, error)
+	SetAccountArchived(
+		ctx context.Context,
+		accountID string,
+		archived bool,
+		reason string,
+	) (domain.AuditEvent, error)
+	ListAccountRateSchedules(
+		ctx context.Context,
+		accountID string,
+		year int,
+	) ([]domain.AccountRateSchedule, error)
+	UpsertAccountRateSchedule(
+		ctx context.Context,
+		sched domain.AccountRateSchedule,
+		reason string,
+	) (domain.AuditEvent, error)
+	FillForwardAccountRate(
+		ctx context.Context,
+		accountID string,
+		year, fromMonth int,
+		rate domain.MicroPct,
+		monthlyContrib domain.Money,
+		reason string,
+	) ([]domain.AuditEvent, error)
+	DeleteAccountRateSchedule(
+		ctx context.Context,
+		accountID string,
+		year, month int,
+		reason string,
+	) (domain.AuditEvent, error)
+}
+
 // MutationRepository performs atomic canonical ledger mutations and audit
 // logging.
 type MutationRepository interface {
@@ -142,6 +186,27 @@ const (
 	PayStubFieldMedCents = "med_cents"
 	// PayStubFieldNetCents is the editable pay-stub net_cents field.
 	PayStubFieldNetCents = "net_cents"
+
+	// AccountFieldInstitution is the editable account institution field.
+	AccountFieldInstitution = "institution"
+	// AccountFieldName is the editable account name field.
+	AccountFieldName = "name"
+	// AccountFieldMaskLast4 is the editable account mask_last4 field.
+	AccountFieldMaskLast4 = "mask_last4"
+	// AccountFieldAccountGroup is the editable account account_group field.
+	AccountFieldAccountGroup = "account_group"
+	// AccountFieldTaxBucket is the editable account tax_bucket field.
+	AccountFieldTaxBucket = "tax_bucket"
+	// AccountFieldRateType is the editable account rate_type field.
+	AccountFieldRateType = "rate_type"
+	// AccountFieldAnnualRateMicroPct is the editable account annual_rate_micro_pct field.
+	AccountFieldAnnualRateMicroPct = "annual_rate_micro_pct"
+	// AccountFieldFeeMicroPct is the editable account fee_micro_pct field.
+	AccountFieldFeeMicroPct = "fee_micro_pct"
+	// AccountFieldMonthlyContribCents is the editable account monthly_contrib_cents field.
+	AccountFieldMonthlyContribCents = "monthly_contrib_cents"
+	// AccountFieldCurrentBalanceCents is the editable account current_balance_cents field.
+	AccountFieldCurrentBalanceCents = "current_balance_cents"
 )
 
 var (

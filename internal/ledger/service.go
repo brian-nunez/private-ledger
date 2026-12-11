@@ -13,6 +13,7 @@ import (
 type ServiceBuilder struct {
 	reader    ReadRepository
 	writer    MutationRepository
+	accounts  AccountRepository
 	observers []AuditObserver
 }
 
@@ -21,6 +22,7 @@ type ServiceBuilder struct {
 type Service struct {
 	reader    ReadRepository
 	writer    MutationRepository
+	accounts  AccountRepository
 	mu        sync.RWMutex
 	observers []AuditObserver
 }
@@ -30,6 +32,7 @@ func NewServiceBuilder() *ServiceBuilder {
 	return &ServiceBuilder{
 		reader:    nil,
 		writer:    nil,
+		accounts:  nil,
 		observers: nil,
 	}
 }
@@ -44,6 +47,13 @@ func (b *ServiceBuilder) WithReader(reader ReadRepository) *ServiceBuilder {
 // WithWriter sets the MutationRepository used for canonical ledger writes.
 func (b *ServiceBuilder) WithWriter(writer MutationRepository) *ServiceBuilder {
 	b.writer = writer
+
+	return b
+}
+
+// WithAccounts sets the AccountRepository used for account and rate-schedule operations.
+func (b *ServiceBuilder) WithAccounts(accounts AccountRepository) *ServiceBuilder {
+	b.accounts = accounts
 
 	return b
 }
@@ -67,9 +77,17 @@ func (b *ServiceBuilder) Build() (*Service, error) {
 		return nil, fmt.Errorf("mutation repository is required: %w", ErrInvalidConfig)
 	}
 
+	accounts := b.accounts
+	if accounts == nil {
+		if inferred, ok := b.writer.(AccountRepository); ok {
+			accounts = inferred
+		}
+	}
+
 	return &Service{
 		reader:    b.reader,
 		writer:    b.writer,
+		accounts:  accounts,
 		mu:        sync.RWMutex{},
 		observers: slices.Clone(b.observers),
 	}, nil
@@ -293,6 +311,166 @@ func (s *Service) CheckIntegrity(ctx context.Context) (VaultIntegrityReport, err
 	}
 
 	return report, nil
+}
+
+// GetAccount returns a single account by ID.
+func (s *Service) GetAccount(ctx context.Context, id string) (domain.Account, error) {
+	acct, err := s.accounts.GetAccount(ctx, id)
+	if err != nil {
+		return domain.Account{}, fmt.Errorf("get account %q: %w", id, err)
+	}
+
+	return acct, nil
+}
+
+// CreateAccount validates and persists a new account, notifying observers.
+func (s *Service) CreateAccount(
+	ctx context.Context,
+	acct domain.Account,
+	reason string,
+) (domain.Account, domain.AuditEvent, error) {
+	if err := ValidateAccount(acct); err != nil {
+		return domain.Account{}, domain.AuditEvent{}, err
+	}
+
+	created, event, err := s.accounts.CreateAccount(ctx, acct, reason)
+	if err != nil {
+		return domain.Account{}, domain.AuditEvent{}, fmt.Errorf("create account: %w", err)
+	}
+
+	s.notify(event)
+
+	return created, event, nil
+}
+
+// EditAccountField validates and updates one editable account field, notifying observers.
+func (s *Service) EditAccountField(
+	ctx context.Context,
+	accountID, field, newValue, reason string,
+) (domain.AuditEvent, error) {
+	if err := ValidateAccountEditableField(field); err != nil {
+		return domain.AuditEvent{}, err
+	}
+
+	event, err := s.accounts.EditAccountField(ctx, accountID, field, newValue, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf(
+			"edit account %q field %q: %w",
+			accountID,
+			field,
+			err,
+		)
+	}
+
+	s.notify(event)
+
+	return event, nil
+}
+
+// SetAccountArchived updates an account's archived flag and notifies observers.
+func (s *Service) SetAccountArchived(
+	ctx context.Context,
+	accountID string,
+	archived bool,
+	reason string,
+) (domain.AuditEvent, error) {
+	event, err := s.accounts.SetAccountArchived(ctx, accountID, archived, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf("set account %q archived: %w", accountID, err)
+	}
+
+	s.notify(event)
+
+	return event, nil
+}
+
+// ListAccountRateSchedules returns rate schedule overrides for accountID (and
+// optional year when year > 0).
+func (s *Service) ListAccountRateSchedules(
+	ctx context.Context,
+	accountID string,
+	year int,
+) ([]domain.AccountRateSchedule, error) {
+	schedules, err := s.accounts.ListAccountRateSchedules(ctx, accountID, year)
+	if err != nil {
+		return nil, fmt.Errorf("list account rate schedules for %q: %w", accountID, err)
+	}
+
+	return schedules, nil
+}
+
+// UpsertAccountRateSchedule validates and persists one monthly rate schedule override.
+func (s *Service) UpsertAccountRateSchedule(
+	ctx context.Context,
+	sched domain.AccountRateSchedule,
+	reason string,
+) (domain.AuditEvent, error) {
+	if err := ValidateRateSchedulePeriod(sched.Year, sched.Month); err != nil {
+		return domain.AuditEvent{}, err
+	}
+
+	event, err := s.accounts.UpsertAccountRateSchedule(ctx, sched, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf("upsert account rate schedule: %w", err)
+	}
+
+	s.notify(event)
+
+	return event, nil
+}
+
+// FillForwardAccountRate atomically upserts rate schedules for fromMonth..12.
+func (s *Service) FillForwardAccountRate(
+	ctx context.Context,
+	accountID string,
+	year, fromMonth int,
+	rate domain.MicroPct,
+	monthlyContrib domain.Money,
+	reason string,
+) ([]domain.AuditEvent, error) {
+	if err := ValidateRateSchedulePeriod(year, fromMonth); err != nil {
+		return nil, err
+	}
+
+	events, err := s.accounts.FillForwardAccountRate(
+		ctx,
+		accountID,
+		year,
+		fromMonth,
+		rate,
+		monthlyContrib,
+		reason,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("fill forward account rate: %w", err)
+	}
+
+	for _, ev := range events {
+		s.notify(ev)
+	}
+
+	return events, nil
+}
+
+// DeleteAccountRateSchedule removes a monthly rate schedule override.
+func (s *Service) DeleteAccountRateSchedule(
+	ctx context.Context,
+	accountID string,
+	year, month int,
+	reason string,
+) (domain.AuditEvent, error) {
+	if err := ValidateRateSchedulePeriod(year, month); err != nil {
+		return domain.AuditEvent{}, err
+	}
+
+	event, err := s.accounts.DeleteAccountRateSchedule(ctx, accountID, year, month, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf("delete account rate schedule: %w", err)
+	}
+
+	s.notify(event)
+
+	return event, nil
 }
 
 func (s *Service) notify(event domain.AuditEvent) {
