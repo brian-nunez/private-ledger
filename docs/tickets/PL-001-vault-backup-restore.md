@@ -24,10 +24,11 @@ Add an explicit, transactionally consistent online backup (`VACUUM INTO`) and a 
 
 - CLI `backup` / `restore` subcommands (`PL-014`).
 - Deep `raw_artifacts` SHA-256 verification (`PL-002`).
+- Automatic backup pruning or retention policies (keep all backups so data is never deleted automatically).
 
 ## Acceptance Criteria: Atomic Online Vault Backup (`VACUUM INTO`) & Verified Restore
 
-### Drafted Criteria
+### Core Criteria
 
 GIVEN an open file-backed SQLite vault in WAL mode with committed rows present in the WAL file
 WHEN `Vault.BackupTo(ctx, destPath)` is called with a non-existent destination file path
@@ -49,31 +50,23 @@ GIVEN a `controller.Builder` configured with a file-backed `vaultPath` and no ex
 WHEN `Build(ctx)` opens the vault
 THEN `backupDir` defaults to `<vault-dir>/.backups`
 
-### Suggested Edge Cases Not Yet Covered
+### Edge Case Criteria
 
 GIVEN a file already exists at `destPath`
 WHEN `Vault.BackupTo(ctx, destPath)` is called
 THEN the call fails with `sqlitevault.ErrDestinationExists` and the existing file at `destPath` is byte-for-byte unchanged
-- Why: prevents an automated backup call from silently overwriting an earlier backup.
 
 GIVEN a truncated or byte-corrupted file at `backupPath`
 WHEN `sqlitevault.Restore` is called targeting an existing vault
 THEN the call fails with an integrity error and the existing live vault at `targetPath` is untouched
-- Why: guarantees a bad backup can never destroy the live vault.
 
 GIVEN a backup file whose `schema_migrations` version is higher than the current binary's embedded migrations
 WHEN `sqlitevault.Restore` is called
 THEN the call fails with `sqlitevault.ErrSchemaVersionAhead` and leaves `targetPath` untouched
-- Why: prevents restoring a future-version vault that the current binary cannot safely read or migrate.
 
 GIVEN an in-memory vault (`:memory:`) or an empty `destPath`
 WHEN `Vault.BackupTo` is called
 THEN the call fails with `sqlitevault.ErrInvalidConfig`
-- Why: `:memory:` paths and empty paths cannot represent a durable backup destination.
-
-### Open Questions
-
-- Should `Vault.BackupTo` enforce a backup retention policy (e.g., max count or age in `.backups`), or leave pruning as an explicit future operation?
 
 ### Verification Oracle
 

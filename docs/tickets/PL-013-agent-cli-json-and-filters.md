@@ -25,7 +25,7 @@ Add global `--format json|table`, structured JSON error envelopes, deterministic
 
 ## Acceptance Criteria: Machine-Readable CLI Output & Query Filters
 
-### Drafted Criteria
+### Core Criteria
 
 GIVEN any existing `ledger` command (`verify`, `import`, `batches`, `transactions`, `edit`, `rollback`) invoked with `--format json` on valid input
 WHEN the command completes
@@ -43,22 +43,19 @@ GIVEN a vault with transactions across accounts, batches, dates, buckets, flow t
 WHEN `ledger transactions --vault <path>` is invoked with any combination of `--account`, `--batch`, `--from`, `--to`, `--bucket`, `--flow-type`, `--overridden-only`, and `--search`
 THEN only matching transactions are printed in the requested format (`table` or `json`)
 
-### Suggested Edge Cases Not Yet Covered
+### Edge Case Criteria
 
 GIVEN an invalid `--format` value (e.g., `--format xml`)
 WHEN any command is invoked
 THEN the command exits with code `2` and reports the invalid format
-- Why: fails fast on typos instead of silently falling back to `table`.
 
 GIVEN `--from` or `--to` passed with a non-`YYYY-MM-DD` date string
 WHEN `ledger transactions` is invoked
 THEN the command exits with code `2` without opening or mutating the vault
-- Why: rejects malformed date filters deterministically at argument parsing.
 
 GIVEN a command invoked without `--format`
 WHEN it runs
 THEN it defaults to `table` mode, preserving existing human-readable output behavior
-- Why: keeps backwards compatibility for manual terminal use.
 
 ### Verification Oracle
 

@@ -25,7 +25,7 @@ Currently `accounts` can only be created or updated through imports, and `accoun
 
 ## Acceptance Criteria: Audited Account & `account_rate_schedules` Management
 
-### Drafted Criteria
+### Core Criteria
 
 GIVEN a valid `domain.Account` payload with unique `(institution, name, mask_last4)`
 WHEN `Controller.CreateAccount(ctx, acct, reason)` is called
@@ -47,27 +47,23 @@ GIVEN an existing account ID, a year, and `fromMonth = 6`
 WHEN `Controller.FillForwardAccountRate(ctx, accountID, year, 6, rate, contrib, reason)` is called
 THEN months `6` through `12` in `account_rate_schedules` are upserted in a single SQLite transaction with audit events recorded for each modified month
 
-### Suggested Edge Cases Not Yet Covered
+### Edge Case Criteria
 
 GIVEN an account already exists with the same `(institution, name, mask_last4)`
 WHEN `Controller.CreateAccount` is called with that duplicate key
 THEN the call fails with a typed conflict error and no row or audit event is inserted
-- Why: enforces the `UNIQUE (institution, name, mask_last4)` constraint cleanly as a domain error rather than a raw driver error.
 
 GIVEN a `mask_last4` value that is neither empty nor exactly 4 ASCII digits (e.g., `"123"`, `"abcd"`)
 WHEN `CreateAccount` or `EditAccountField` is called
 THEN the call fails with a validation error and mutates no rows
-- Why: maintains parity with `internal/verify/statement.go` mask validation.
 
 GIVEN an `AccountRateSchedule` with `Month = 0` or `Month = 13`
 WHEN `UpsertAccountRateSchedule` or `FillForwardAccountRate` is called
 THEN the call fails with a validation error before executing SQL
-- Why: prevents invalid calendar months from reaching DB check constraints.
 
 GIVEN a non-existent `accountID`
 WHEN `EditAccountField`, `UpsertAccountRateSchedule`, or `DeleteAccountRateSchedule` is called
 THEN the call fails with `domain.ErrNotFound`
-- Why: distinguishes missing accounts from validation errors.
 
 ### Verification Oracle
 

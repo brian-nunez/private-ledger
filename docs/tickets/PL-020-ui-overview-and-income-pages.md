@@ -24,7 +24,7 @@ Implement the **Overview** dashboard and dedicated paycheck-driven **Income** pa
 
 ## Acceptance Criteria: Overview Dashboard & Dedicated Income Page
 
-### Drafted Criteria
+### Core Criteria
 
 GIVEN a populated vault served by `ledger serve`
 WHEN the user opens the `Overview` page
@@ -42,17 +42,15 @@ GIVEN the user selects a different pay stub in the `Income` paycheck list
 WHEN the selection changes
 THEN the Selected Paycheck breakdown updates to display that pay stub's exact gross, withholdings, and net figures
 
-### Suggested Edge Cases Not Yet Covered
+### Edge Case Criteria
 
 GIVEN Privacy Mode (`Hide Amounts`) is enabled on `Overview` or `Income`
 WHEN the user hovers over any chart data point (Net Worth, Asset Mix, Contributions vs. Growth, Cash Flow)
 THEN chart y-axes and hover tooltips show relative `%` values and masked amounts (`•••••`) with zero dollar figures exposed
-- Why: prevents Privacy Mode leaks inside SVG axes and dynamic tooltips.
 
 GIVEN a freshly initialized empty vault with zero accounts, zero transactions, and zero pay stubs
 WHEN the user visits `Overview` and `Income`
 THEN both pages render explicit empty states with zero `NaN`, `Infinity`, or uncaught console errors
-- Why: ensures first-run usability before any statement is imported.
 
 ### Verification Oracle
 

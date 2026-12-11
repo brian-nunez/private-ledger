@@ -26,7 +26,7 @@ Add a read-only `diff` engine in `internal/verify` and expose two-step `Stage` /
 
 ## Acceptance Criteria: Pre-Commit `diff` Engine & Staged-Batch Workflows
 
-### Drafted Criteria
+### Core Criteria
 
 GIVEN a valid `statement` or `account_snapshot` payload referencing an existing account with known `current_balance_cents`
 WHEN `Controller.Diff(ctx, format, raw, filename)` is called
@@ -48,27 +48,23 @@ GIVEN a batch in state `staged` or `verified`
 WHEN `Controller.RejectBatch(ctx, batchID, reason)` is called
 THEN the batch transitions to `rejected`, an `audit_events` row (`entity_type = 'import_batch'`) is recorded, and the linked `raw_artifacts` row remains preserved
 
-### Suggested Edge Cases Not Yet Covered
+### Edge Case Criteria
 
 GIVEN an import payload containing a blocking verification error (e.g., statement balance mismatch)
 WHEN `Controller.Diff` is called
 THEN `DiffSummary.CanCommit` is `false` and `DiffSummary.Errors` lists the blocking error count alongside `Report.Errors`
-- Why: lets callers and UIs gate commit buttons deterministically on `CanCommit`.
 
 GIVEN a batch already in state `committed` or `rolled_back`
 WHEN `Controller.RejectBatch(ctx, batchID, reason)` is called
 THEN the call fails with `domain.ErrInvalidTransition` and leaves the batch state unchanged
-- Why: enforces the batch lifecycle state machine in `docs/data-architecture.md:76-86`.
 
 GIVEN a batch in state `rejected`
 WHEN `Controller.CommitBatch(ctx, batchID)` is called
 THEN the call fails with `domain.ErrInvalidTransition` and writes zero canonical records
-- Why: prevents committing a batch that failed verification or was explicitly rejected.
 
 GIVEN a non-existent `batchID`
 WHEN `Controller.CommitBatch`, `Controller.RejectBatch`, or `Controller.GetBatch` is called
 THEN the call fails with `domain.ErrNotFound`
-- Why: avoids masking missing batch IDs as state-transition errors.
 
 ### Verification Oracle
 

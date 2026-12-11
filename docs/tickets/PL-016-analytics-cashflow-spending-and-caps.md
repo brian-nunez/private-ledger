@@ -27,7 +27,7 @@ Implement pure Go analytics for monthly cash flow, savings rate, 2-level bucket/
 
 ## Acceptance Criteria: Cash Flow, Spending Trends & Annual Contribution Caps
 
-### Drafted Criteria
+### Core Criteria
 
 GIVEN transactions assigned to `flow_types` spanning `income`, `spending`, `invested`, and `neutral` behaviors across multiple months
 WHEN `Controller.GetCashFlowAnalytics(ctx, rangeMonths)` is called
@@ -49,22 +49,19 @@ GIVEN configured `contribution_caps` for `year` and `invested`-behavior transact
 WHEN `GetCashFlowAnalytics` computes `ContributionCapProgress` for `year`
 THEN each cap reports exact `YTD`, `Cap`, `Remaining` (`max(0, Cap - YTD)`), and `PctUsed` (`MicroPct`)
 
-### Suggested Edge Cases Not Yet Covered
+### Edge Case Criteria
 
 GIVEN a month where `Income == 0` and `Spending > 0`
 WHEN `GetCashFlowAnalytics` computes `SavingsRate`
 THEN `SavingsRate` is `0` without dividing by zero
-- Why: avoids divide-by-zero when an account has expenses before income is imported.
 
 GIVEN a `ContributionCap` with `AnnualCapCents == 0`
 WHEN `ContributionCapProgress` is computed
 THEN `PctUsed` is `0` without dividing by zero
-- Why: prevents panics on placeholder or disabled caps.
 
 GIVEN transactions with `flow_type_id == NULL` (uncategorized)
 WHEN `GetCashFlowAnalytics` runs
 THEN uncategorized transactions are counted separately in `UncategorizedCount` / `UncategorizedTotal` rather than silently misclassified as `spending` or `income`
-- Why: makes uncategorized data visible so users/agents know analytics are incomplete until rules or edits run.
 
 ### Verification Oracle
 

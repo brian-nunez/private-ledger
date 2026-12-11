@@ -27,7 +27,7 @@ Expose full audited taxonomy and categorization-rule management through `Control
 
 ## Acceptance Criteria: Taxonomy & Categorization Rules via Controller
 
-### Drafted Criteria
+### Core Criteria
 
 GIVEN a custom `domain.FlowType` with non-empty `Name` and valid `Behavior` (`spending`, `invested`, `neutral`, `income`)
 WHEN `Controller.SaveFlowType(ctx, ft, reason)` is called
@@ -45,27 +45,23 @@ GIVEN enabled rules in `categorization_rules` and matching transactions with unp
 WHEN `Controller.ApplyRules(ctx)` is called
 THEN unpinned matching fields are updated according to rule priority (`priority ASC, id ASC`), `source = 'rule'` audit events are persisted, and `AuditObserver`s receive every emitted event
 
-### Suggested Edge Cases Not Yet Covered
+### Edge Case Criteria
 
 GIVEN a preset flow type (`is_preset = 1`) or preset bucket (`is_preset = 1`)
 WHEN `DeleteFlowType` or `DeleteBucket` is called
 THEN the call fails with a typed conflict error and the preset row remains intact
-- Why: prevents deleting core presets (`Expense`, `Investment`, `Transfer`, `Income`, etc.) seeded by `0001_initial.sql`.
 
 GIVEN a custom flow type, bucket, or merchant group currently referenced by at least one `transactions`, `categorization_rules`, or `merchant_groups` row
 WHEN its `Delete*` method is called
 THEN the call fails with a typed conflict error and leaves the row and all referencing rows intact
-- Why: prevents foreign-key errors and silent uncategorization of historical transactions.
 
 GIVEN a transaction whose `bucket_id` is pinned in `overridden_fields_json` and a matching rule specifying a different `bucket_id` and `merchant_group_id`
 WHEN `Controller.ApplyRules(ctx)` is called
 THEN `bucket_id` remains unchanged while the unpinned `merchant_group_id` is updated
-- Why: verifies field-level override protection during rule evaluation.
 
 GIVEN a `SaveCategorizationRule` call where `FlowTypeID`, `MerchantGroupID`, and `BucketID` are all empty
 WHEN `Controller.SaveCategorizationRule` is called
 THEN the call fails with a validation error and inserts no rule
-- Why: a rule with no target fields is a no-op that hides configuration mistakes.
 
 ### Verification Oracle
 

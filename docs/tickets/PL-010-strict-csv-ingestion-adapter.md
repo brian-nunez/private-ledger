@@ -26,7 +26,7 @@
 
 ## Acceptance Criteria: Strict CSV Ingestion Adapter
 
-### Drafted Criteria
+### Core Criteria
 
 GIVEN a valid CSV file and a strict `MappingProfile` JSON specifying account metadata, `date_layout` (from allowlist `YYYY-MM-DD`, `MM/DD/YYYY`, `YYYY/MM/DD`), and `amount` column mapping
 WHEN `csv.Decoder.Decode` decodes the raw bytes
@@ -40,31 +40,27 @@ GIVEN a decoded CSV `RawEnvelope`
 WHEN it is passed through `Controller` (`Diff`, `Stage`, `Import`, `Rollback`)
 THEN it executes the exact same `Upcast -> Verify -> Stage -> Commit -> Rollback` lifecycle, deduplication, and override-conflict checks as `jsonv1`
 
-### Suggested Edge Cases Not Yet Covered
+### Edge Case Criteria
 
 GIVEN a `MappingProfile` JSON containing an unknown field or configuring both `amount` and `debit`/`credit`
 WHEN the profile is loaded
 THEN loading fails with a typed validation error before reading any CSV rows
-- Why: prevents silent misconfiguration of data-in profiles.
 
 GIVEN a CSV file with a missing required header, ragged column count on row N, invalid date, or monetary value with more than 2 fractional digits
 WHEN `csv.Decoder.Decode` runs
 THEN decoding fails with a hard error citing the 1-based row number and column name and emits no partial payload
-- Why: data-in must never silently skip or truncate malformed rows.
 
 GIVEN a CSV row in `debit`/`credit` mode where both `debit` and `credit` are populated or both are empty
 WHEN `csv.Decoder.Decode` runs
 THEN decoding fails with a hard error citing the 1-based row number
-- Why: prevents ambiguous sign interpretation on financial transactions.
 
 GIVEN a CSV file exported by Excel with a leading UTF-8 BOM (`\xEF\xBB\xBF`) on the header row
 WHEN `csv.Decoder.Decode` matches the first configured column name
 THEN the BOM is stripped cleanly so the header matches without failing
-- Why: bank CSV exports frequently include a UTF-8 BOM.
 
-### Open Questions
-
-- Should `MappingProfile` also support an optional `currency_symbol` / negative-parentheses format like `($45.20)` in v1, or strictly require optional `$` + comma thousands separators + leading `-`?
+GIVEN a CSV amount cell formatted with optional `$`, comma thousands separators, leading `-`, or accounting parentheses such as `($45.20)`
+WHEN `csv.Decoder.Decode` parses the amount
+THEN it converts the value into exact `domain.Money` cents (`-4520`) without using `float64`, and rejects ambiguous combinations like `(-$45.20)` with a row/column error
 
 ### Verification Oracle
 

@@ -26,7 +26,7 @@ A multi-year local finance vault needs an on-demand read-only integrity check th
 
 ## Acceptance Criteria: Deep Vault Integrity Checker
 
-### Drafted Criteria
+### Core Criteria
 
 GIVEN a healthy SQLite vault with committed batches, transactions, pay stubs, and raw artifacts
 WHEN `Controller.VerifyVaultIntegrity(ctx)` is called
@@ -48,27 +48,23 @@ GIVEN a vault with a committed statement whose transactions were manually edited
 WHEN `Controller.VerifyVaultIntegrity(ctx)` is called
 THEN `Warnings` includes `CodeStatementPostImportDrift` identifying the statement ID while `Healthy` remains `true`
 
-### Suggested Edge Cases Not Yet Covered
+### Edge Case Criteria
 
 GIVEN a vault with a foreign-key violation introduced externally while `PRAGMA foreign_keys` was disabled
 WHEN `Controller.VerifyVaultIntegrity(ctx)` is called
 THEN `Healthy` is `false` and `Errors` includes `CodeForeignKeyViolation` naming the offending table and rowid
-- Why: confirms `PRAGMA foreign_key_check` catches corruption written outside the application.
 
 GIVEN a vault whose `schema_migrations` checksum does not match the embedded migration SQL
 WHEN `Controller.VerifyVaultIntegrity(ctx)` is called
 THEN `Healthy` is `false` and `Errors` includes `CodeMigrationChecksumMismatch`
-- Why: detects tampered migration history on an already-open vault.
 
 GIVEN an empty newly-migrated vault with zero imports
 WHEN `Controller.VerifyVaultIntegrity(ctx)` is called
 THEN `Healthy` is `true` with zero `Errors` and zero `Warnings`
-- Why: ensures empty tables do not trigger false positives or nil-scan errors.
 
 GIVEN a read-only vault file on disk
 WHEN `Controller.VerifyVaultIntegrity(ctx)` is called
 THEN the database file modification state is unchanged and zero write statements are executed
-- Why: proves the integrity checker never mutates the vault it is auditing.
 
 ### Verification Oracle
 

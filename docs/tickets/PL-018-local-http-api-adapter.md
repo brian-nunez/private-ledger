@@ -16,6 +16,7 @@ Expose `internal/controller` and `internal/analytics` over a thin, local-only HT
 ## Non-Negotiable Constraints
 
 - Follow `AGENTS.md`: **zero new direct Go dependencies** (stdlib `net/http` only), zero `float64` money/rates in JSON DTOs, silent `internal/httpapi`, zero `//nolint` or `t.Skip*`.
+- Register `internal/httpapi` in `internal/domain/boundary_test.go` and note this protected-guardrail edit explicitly in the PR description for maintainer approval.
 
 ## Out of Scope
 
@@ -23,7 +24,7 @@ Expose `internal/controller` and `internal/analytics` over a thin, local-only HT
 
 ## Acceptance Criteria: Local-Only HTTP API Adapter
 
-### Drafted Criteria
+### Core Criteria
 
 GIVEN `ledger serve --vault <path>` started with default flags
 WHEN the server binds its listener
@@ -41,26 +42,19 @@ GIVEN a running `httpapi.Server` receiving a request that triggers a `domain.Err
 WHEN the handler maps the error to an HTTP response
 THEN `domain.ErrNotFound` returns `404`, `domain.ErrVerificationFailed` returns `422`, `domain.ErrDuplicateArtifact` / `domain.ErrManualOverrideConflict` / `domain.ErrInvalidTransition` return `409`, and malformed JSON/params return `400` with a structured error body
 
-### Suggested Edge Cases Not Yet Covered
+### Edge Case Criteria
 
 GIVEN `ledger serve` invoked with a non-loopback `--addr` (e.g., `0.0.0.0:8420`) without `--allow-remote`
 WHEN startup validation runs
 THEN the command exits with code `2` and does not open a network socket
-- Why: prevents accidentally exposing a local personal finance vault on a LAN or public interface.
 
 GIVEN a `POST`/`PATCH`/`DELETE` request carrying a cross-origin `Origin` header (e.g., `https://evil.example`)
 WHEN the middleware inspects the request
 THEN the server rejects it with HTTP `403` before invoking the handler
-- Why: protects local localhost APIs against cross-site request forgery from other browser tabs.
 
 GIVEN a request body exceeding the configured `http.MaxBytesReader` limit (16 MiB for imports, 1 MiB for JSON mutations)
 WHEN the handler reads the body
 THEN the server responds HTTP `413` and does not allocate unbounded memory
-- Why: bounds memory usage against malformed or oversized payloads.
-
-### Open Questions
-
-- **Guardrail approval (BIG decision):** Adding `internal/httpapi` requires registering it in protected file `internal/domain/boundary_test.go`. Confirm maintainer approval before editing `boundary_test.go`.
 
 ### Verification Oracle
 

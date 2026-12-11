@@ -14,6 +14,7 @@ Build the frontend shell, typed `/api/v1/*` client, Warm Editorial design system
 
 ## Non-Negotiable Constraints
 
+- Frontend stack: TypeScript + React + Vite managed with `pnpm` under `web/` (add a MADR 4 ADR under `docs/adr/` documenting the frontend stack choice before scaffolding).
 - All rendered balances, totals, rates, and projections must come from `/api/v1/*`; never compute authoritative financial math in frontend floats.
 
 ## Out of Scope
@@ -23,7 +24,7 @@ Build the frontend shell, typed `/api/v1/*` client, Warm Editorial design system
 
 ## Acceptance Criteria: Web UI Shell, Warm Editorial Theme & Privacy Mode
 
-### Drafted Criteria
+### Core Criteria
 
 GIVEN `ledger serve` is running and serving the `web/` app against a live SQLite vault
 WHEN the user loads the app in a browser
@@ -41,21 +42,15 @@ GIVEN `GET /api/v1/vault/integrity` returns `Healthy == false`
 WHEN the shell renders the Vault Health badge
 THEN the badge visibly indicates an unhealthy state with the error count rather than a green healthy indicator
 
-### Suggested Edge Cases Not Yet Covered
+### Edge Case Criteria
 
 GIVEN `ledger serve` is unreachable or returns HTTP `500`
 WHEN the app shell loads
 THEN an explicit connection/API error banner is displayed naming the failure instead of a blank screen or silent infinite spinner
-- Why: prevents silent failure when the local backend stops.
 
 GIVEN a user toggles `Hide Amounts` off and then back on while viewing a page with tabular numbers
 WHEN DOM text is inspected while Privacy Mode is active
 THEN zero raw `$` dollar figures appear inside masked money elements
-- Why: guarantees Privacy Mode is safe for screen sharing.
-
-### Open Questions
-
-- **Frontend toolchain (BIG decision):** Should `web/` use Vite + React + TypeScript (with `pnpm`/`bun`, recorded in a short MADR 4 ADR under `docs/adr/`), or zero-build static HTML/CSS/ES modules embedded directly in the Go binary?
 
 ### Verification Oracle
 

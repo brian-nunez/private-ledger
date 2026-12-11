@@ -17,6 +17,7 @@ Users own their financial history and need a portable, schema-versioned (`export
 ## Non-Negotiable Constraints
 
 - Follow `AGENTS.md`: zero `float64` in DTOs or JSON output (all money as exact decimal strings, all rates as exact percentage strings, all dates as `YYYY-MM-DD`); silent `internal/`; zero `//nolint` or `t.Skip*`.
+- Register `internal/export` in `internal/domain/boundary_test.go` (allowed imports: `internal/domain`, `internal/ledger`) and note this protected-guardrail edit explicitly in the PR description for maintainer approval.
 
 ## Out of Scope
 
@@ -25,7 +26,7 @@ Users own their financial history and need a portable, schema-versioned (`export
 
 ## Acceptance Criteria: Lossless Versioned Canonical Vault Export
 
-### Drafted Criteria
+### Core Criteria
 
 GIVEN a vault populated across all canonical tables (`accounts`, `account_rate_schedules`, `statements`, `transactions`, `pay_stubs`, `income_baselines`, `monthly_income_periods`, `flow_types`, `buckets`, `merchant_groups`, `categorization_rules`, `import_batches`, `audit_events`)
 WHEN `Controller.ExportVaultBundle(ctx, ExportOptions{IncludeRawArtifacts: false}, w)` is called
@@ -43,26 +44,19 @@ GIVEN a bundle produced from a fully populated vault (including manual overrides
 WHEN the bundle is decoded with `DecodeBundleV1` and loaded into a fresh `:memory:` vault
 THEN every table in the restored vault matches the original vault with zero lost or altered fields
 
-### Suggested Edge Cases Not Yet Covered
+### Edge Case Criteria
 
 GIVEN an export JSON bundle containing an unknown field or a JSON floating-point number where a decimal money string is expected
 WHEN `DecodeBundleV1` decodes it
 THEN decoding fails with a typed error
-- Why: prevents silent precision loss or schema drift when reading exported bundles.
 
 GIVEN an empty newly-migrated vault (containing only preset `flow_types` and `buckets`)
 WHEN `Controller.ExportVaultBundle` is called
 THEN empty entity slices serialize as JSON `[]` (never `null`) and presets are included
-- Why: keeps JSON consumer schemas predictable without null-array special cases.
 
 GIVEN a writer `w` that returns an I/O error mid-stream
 WHEN `Controller.ExportVaultBundle` is called
 THEN the error is propagated wrapped without panicking
-- Why: satisfies silent-core error handling and 100% branch coverage.
-
-### Open Questions
-
-- **Guardrail approval (BIG decision):** Adding `internal/export` requires registering it in protected file `internal/domain/boundary_test.go`. Confirm maintainer approval before editing `boundary_test.go`.
 
 ### Verification Oracle
 

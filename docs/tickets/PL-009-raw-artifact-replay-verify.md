@@ -26,7 +26,7 @@ Layer 1 (`raw_artifacts`) stores immutable raw bytes of every imported file. To 
 
 ## Acceptance Criteria: Immutable `raw_artifacts` Replay & Re-Verification
 
-### Drafted Criteria
+### Core Criteria
 
 GIVEN a live vault containing multiple committed `statement`, `pay_stubs`, and `account_snapshot` batches with no post-import manual edits
 WHEN `Controller.ReplayVerify(ctx)` is called
@@ -44,22 +44,19 @@ GIVEN a live vault containing both `committed` and `rolled_back` / `rejected` ba
 WHEN `Controller.ReplayVerify(ctx)` is called
 THEN only `committed` batches are replayed in `committed_at ASC, id ASC` order
 
-### Suggested Edge Cases Not Yet Covered
+### Edge Case Criteria
 
 GIVEN a live vault whose `raw_artifacts.raw_bytes` for a committed batch cannot be decoded or fails verification on replay
 WHEN `Controller.ReplayVerify(ctx)` is called
 THEN `ReplayReport.Clean` is `false` and `ReplayReport.BatchErrors` names the failing `batch_id` and underlying error
-- Why: detects broken upcasters or corrupted raw artifacts that would break disaster recovery.
 
 GIVEN a live vault with a transaction whose taxonomy fields were updated by `ApplyRules` (`source = 'rule'` in `audit_events`) without manual `overridden_fields_json`
 WHEN `Controller.ReplayVerify(ctx)` is called
 THEN rule-applied field differences are classified in `ExpectedDrift` rather than false-positive `Divergences`
-- Why: prevents legitimate post-import categorization rules from failing replay verification.
 
 GIVEN an empty vault with zero committed batches
 WHEN `Controller.ReplayVerify(ctx)` is called
 THEN `ReplayReport.Clean` is `true` with `BatchesReplayed == 0`
-- Why: handles freshly initialized vaults cleanly.
 
 ### Verification Oracle
 

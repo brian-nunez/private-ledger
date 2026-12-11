@@ -24,7 +24,7 @@ Build the **Data** editor page and the guided **Import / Diff / Rollback** modal
 
 ## Acceptance Criteria: Data Editor & Guided Import / Diff / Rollback Workflow
 
-### Drafted Criteria
+### Core Criteria
 
 GIVEN the user opens the `Import` modal and uploads a `jsonv1` file or a `csv` file with a mapping profile
 WHEN the file is submitted for preview
@@ -46,22 +46,19 @@ GIVEN the **Vault Operations** panel on the `Data` page
 WHEN the user triggers `Backup`, `Integrity Check`, `Replay Verify`, or `Export`
 THEN the UI invokes the corresponding `/api/v1/vault/*` or `/api/v1/export` endpoint and displays the exact backend result (or downloads the export file)
 
-### Suggested Edge Cases Not Yet Covered
+### Edge Case Criteria
 
 GIVEN a diff preview containing one or more blocking verification errors (`can_commit == false`)
 WHEN the preview renders in the `Import` modal
 THEN the `Confirm Import` button is disabled and every blocking error message and field path is displayed
-- Why: prevents users from attempting to commit invalid or un-reconciled statements.
 
 GIVEN a user clicks `Rollback` on a committed batch whose records contain manual overrides
 WHEN `POST /api/v1/imports/{batchId}/rollback` returns HTTP `409` (`manual_override_conflict`)
 THEN the UI displays the conflict warning and requires an explicit second confirmation before retrying with `force: true`
-- Why: prevents accidental loss of manual edits during rollback.
 
 GIVEN a user edits pay-stub monetary fields to values where `gross - withholdings != net`
 WHEN the form is submitted
 THEN the backend returns HTTP `422` (`verification_failed`), the error is displayed inline, and the prior valid pay-stub values remain persisted
-- Why: preserves strict data integrity on manual edits.
 
 ### Verification Oracle
 

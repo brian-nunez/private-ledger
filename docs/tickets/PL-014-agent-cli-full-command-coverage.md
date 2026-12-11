@@ -26,7 +26,7 @@ Expose every vault durability, ingestion, export, and canonical ledger operation
 
 ## Acceptance Criteria: Full CLI Coverage for Vault, Data-In/Out & Ledger
 
-### Drafted Criteria
+### Core Criteria
 
 GIVEN a file-backed vault
 WHEN `ledger backup --vault <path> --out <dest> --format json` is run
@@ -48,22 +48,19 @@ GIVEN a vault with accounts, pay stubs, taxonomy, categorization rules, income b
 WHEN `ledger accounts`, `ledger pay-stubs`, `ledger reset-override`, `ledger rules`, `ledger taxonomy`, `ledger income`, or `ledger audit` is run
 THEN each subcommand executes the corresponding `Controller` operation and renders the result in `table` or `json` format
 
-### Suggested Edge Cases Not Yet Covered
+### Edge Case Criteria
 
 GIVEN `ledger import --input-format csv` invoked without `--profile <file>`
 WHEN argument parsing runs
 THEN the command exits with code `2` explaining that `--profile` is required for CSV input
-- Why: prevents ambiguous CSV imports with no declarative mapping profile.
 
 GIVEN `ledger export --kind bundle --output-format csv`
 WHEN argument validation runs
 THEN the command exits with code `2` because canonical vault bundles only support JSON format
-- Why: rejects incompatible kind/format combinations explicitly.
 
 GIVEN `ledger restore --vault <path> --from <corrupt-file>`
 WHEN the restore runs
 THEN the command exits with code `3` and leaves `<path>` untouched
-- Why: confirms CLI propagates storage restore integrity errors cleanly.
 
 ### Verification Oracle
 

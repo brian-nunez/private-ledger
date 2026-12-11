@@ -27,7 +27,7 @@ Add a forward-only migration (`0002_account_snapshot_history.sql`) to capture pr
 
 ## Acceptance Criteria: Reversible `account_snapshot` Rollback
 
-### Drafted Criteria
+### Core Criteria
 
 GIVEN an existing account with known balance, annual rate, fee, monthly contribution, rate type, group, and tax bucket
 WHEN an `account_snapshot` batch updating that account is committed
@@ -45,27 +45,23 @@ GIVEN a committed `account_snapshot` batch that created a new account with no de
 WHEN `RollbackBatch(ctx, batchID, false)` is called
 THEN the created account and its `account_snapshot_changes` rows are deleted atomically and the batch state becomes `rolled_back`
 
-### Suggested Edge Cases Not Yet Covered
+### Edge Case Criteria
 
 GIVEN a committed `account_snapshot` batch whose touched account was later modified by a newer batch or manual edit (`accounts.updated_at > batch.committed_at`)
 WHEN `RollbackBatch(ctx, batchID, false)` is called
 THEN the rollback aborts with `domain.ErrManualOverrideConflict` and leaves all account rows unchanged
-- Why: prevents silently clobbering newer balances or manual edits when rolling back an older snapshot.
 
 GIVEN a committed `account_snapshot` batch whose touched account was later modified
 WHEN `RollbackBatch(ctx, batchID, true)` is called
 THEN the rollback restores the prior snapshot values and records a `forced batch rollback` audit event
-- Why: provides an explicit escape hatch when the caller intentionally overrides the conflict guard.
 
 GIVEN a committed `account_snapshot` batch that created an account which later received committed statements or transactions from another batch
 WHEN `RollbackBatch(ctx, batchID, true)` is called
 THEN the rollback aborts with `domain.ErrManualOverrideConflict` and does not delete the account or its dependent records
-- Why: prevents cascade-deleting unrelated financial history even under `--force`.
 
 GIVEN an existing v1 SQLite vault on disk migrated only through `0001_initial.sql`
 WHEN the vault is opened with migration `0002_account_snapshot_history.sql` present and `backupDir` configured
 THEN a pre-migration backup is created and `account_snapshot_changes` is created without altering existing rows
-- Why: proves forward-only migration safety on existing user vaults.
 
 ### Verification Oracle
 

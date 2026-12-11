@@ -25,7 +25,7 @@ Implement pure Go rollups for the Income view (YTD Actual, Est. Full Year, expli
 
 ## Acceptance Criteria: Income Rollups & Exact-Integer Projections
 
-### Drafted Criteria
+### Core Criteria
 
 GIVEN 12 rows in `monthly_income_periods` for `year` containing both `actual` and `projected` months
 WHEN `Controller.GetIncomeSummary(ctx, year)` is called
@@ -43,22 +43,19 @@ GIVEN a vault with analytics data
 WHEN `ledger analytics overview|cashflow|income|projections --vault <path> --format json` is invoked
 THEN each subcommand exits `0` and writes a valid JSON envelope containing the corresponding analytics payload
 
-### Suggested Edge Cases Not Yet Covered
+### Edge Case Criteria
 
 GIVEN `ComputeProjections` called with `years < 1` or `years > 50` or `startMonth` outside `1..12`
 WHEN `Controller.ComputeProjections` runs
 THEN the call fails with a typed validation error
-- Why: bounds projection horizons to prevent accidental DoS or invalid dates.
 
 GIVEN a large starting balance (e.g., `$100,000,000.00`) projected over `50` years at `12.00%`
 WHEN `ComputeProjections` runs
 THEN intermediate multiplication uses `math/big.Int` so no `int64` overflow occurs
-- Why: prevents silent integer wrap-around on long-horizon compounding.
 
 GIVEN a year with zero rows in `monthly_income_periods` and no `income_baselines` row
 WHEN `Controller.GetIncomeSummary(ctx, year)` is called
 THEN it returns zero-valued totals, `EffectiveTaxRate == 0`, and `OASDICapStatus.CapReached == false` without error or divide-by-zero
-- Why: handles unconfigured years cleanly for both CLI and UI.
 
 ### Verification Oracle
 

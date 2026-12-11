@@ -29,7 +29,7 @@ Implement the 3-tier income persistence layer (`IncomeBaseline -> MonthlyIncomeP
 
 ## Acceptance Criteria: `income_baselines`, `monthly_income_periods` & OASDI Cap Check
 
-### Drafted Criteria
+### Core Criteria
 
 GIVEN a valid `domain.IncomeBaseline` (`PaychecksPerYear > 0`, `BonusMonth` in `1..12`, non-negative amounts and rates)
 WHEN `Controller.UpsertIncomeBaseline(ctx, baseline, reason)` is called
@@ -38,6 +38,10 @@ THEN the row is persisted in `income_baselines` and an `audit_events` row (`sour
 GIVEN an `IncomeBaseline` for `year` and 12 months in `monthly_income_periods` where months 1–10 are `actual` and months 11–12 are `projected`
 WHEN `Controller.ApplyBaselineToProjectedMonths(ctx, year, reason)` is called
 THEN months 1–10 (`actual`) are not modified
+
+GIVEN an `IncomeBaseline` for `year` and a `projected` month in `monthly_income_periods`
+WHEN `Controller.ApplyBaselineToProjectedMonths(ctx, year, reason)` computes monthly `pay_cents`
+THEN it uses `paychecks_count * base_salary_cents / paychecks_per_year` (exact integer rounding) when `paychecks_count > 0`, and falls back to `base_salary_cents / 12` when `paychecks_count == 0`
 
 GIVEN an `IncomeBaseline` for `year` with `SSWageCap > 0` and cumulative YTD wages from earlier months that cross `SSWageCap` in month 11
 WHEN `Controller.ApplyBaselineToProjectedMonths(ctx, year, reason)` computes projected months 11 and 12
@@ -55,31 +59,23 @@ GIVEN an `IncomeBaseline` for `year` with `SSWageCap > 0` and existing YTD `pay_
 WHEN `verify.Evaluate` validates an incoming `pay_stubs` payload for `year` with `social_security > 0`
 THEN `verify.Report.Warnings` includes `CodeOASDIWageCapExceeded` while `verify.Report.Errors` remains empty
 
-### Suggested Edge Cases Not Yet Covered
+### Edge Case Criteria
 
 GIVEN a `projected` month in `monthly_income_periods` where `fed_cents` is pinned in `overridden_fields_json`
 WHEN `ApplyBaselineToProjectedMonths` runs for that year
 THEN `fed_cents` keeps its pinned value while unpinned fields are recalculated from the baseline
-- Why: ensures manual projections on individual cells are never silently overwritten by bulk recalculation.
 
 GIVEN an `IncomeBaseline` with `PaychecksPerYear == 0` or `BonusMonth == 13` or a negative rate
 WHEN `UpsertIncomeBaseline` is called
 THEN the call fails with a validation error and writes no rows
-- Why: guards against division by zero and DB check-constraint failures.
 
 GIVEN no `IncomeBaseline` exists for `year`
 WHEN `verify.Evaluate` validates incoming `pay_stubs` for `year`
 THEN verification succeeds without emitting a false `CodeOASDIWageCapExceeded` warning
-- Why: pay stubs must remain importable even before a user configures an annual baseline.
 
 GIVEN a `monthly_income_periods` row already in state `actual`
 WHEN `SetMonthlyIncomeStatus(ctx, year, month, domain.IncomePeriodStatusActual, reason)` is called again
-THEN the state machine rejects or handles the same-state transition deterministically without corrupting state (consistent with `internal/ingest/batch.go` transition semantics)
-- Why: prevents noisy duplicate audit events or undefined state transitions.
-
-### Open Questions
-
-- When `ApplyBaselineToProjectedMonths` splits annual `base_salary_cents` across 12 months with bi-weekly pay (`paychecks_per_year = 26`), should projected months use `paychecks_count` already stored on each month row (e.g., 2 vs. 3 paycheck months) or default to `base_salary_cents / 12` when `paychecks_count == 0`?
+THEN the state machine rejects the same-state transition with `domain.ErrInvalidTransition` and writes no audit event (matching `internal/ingest/batch.go` transition semantics)
 
 ### Verification Oracle
 

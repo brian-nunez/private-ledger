@@ -17,6 +17,7 @@ Build the pure, silent Go package `internal/analytics` to compute historical net
 ## Non-Negotiable Constraints
 
 - Follow `AGENTS.md`: **zero `float64` for money or rates** (`domain.Money` and `domain.MicroPct` only), `domain.Date` only, silent `internal/` (zero I/O, zero SQLite imports), zero `//nolint` or `t.Skip*`.
+- Register `internal/analytics` in `internal/domain/boundary_test.go` (pure stdlib + `internal/domain`, `internal/ledger`) and note this protected-guardrail edit explicitly in the PR description for maintainer approval.
 
 ## Out of Scope
 
@@ -26,7 +27,7 @@ Build the pure, silent Go package `internal/analytics` to compute historical net
 
 ## Acceptance Criteria: Historical Net Worth, Asset Mix, Tax Buckets & Cash/Yield
 
-### Drafted Criteria
+### Core Criteria
 
 GIVEN active accounts with committed historical statements and/or snapshot changes spanning multiple months
 WHEN `Controller.GetOverviewAnalytics(ctx, rangeMonths)` is called with `rangeMonths` in `{6, 12, 24, 0}`
@@ -44,26 +45,19 @@ GIVEN brokerage and retirement statements with opening balances, transactions (c
 WHEN `Controller.GetOverviewAnalytics(ctx, rangeMonths)` is called
 THEN `ContributionsVsGrowth` separates cumulative net contributions from cumulative market change (`closing - opening - net_contributions`) and per-account return `%` is reported in `domain.MicroPct`
 
-### Suggested Edge Cases Not Yet Covered
+### Edge Case Criteria
 
 GIVEN an empty vault with zero accounts and zero statements
 WHEN `Controller.GetOverviewAnalytics(ctx, 12)` is called
 THEN it returns zero-valued totals, empty slices, and `0` shares/runway without dividing by zero or panicking
-- Why: guarantees clean behavior on a newly initialized vault.
 
 GIVEN archived accounts (`archived == true`) that still have historical statements
 WHEN `Controller.GetOverviewAnalytics` computes current `AssetMix` and `TaxBuckets`
 THEN archived accounts are excluded from current active mix while historical net-worth points for months when they were active remain accurate
-- Why: prevents closed accounts from distorting current portfolio allocation while preserving historical net worth.
 
 GIVEN trailing monthly spending is `0` while cash balance is positive
 WHEN `CashYield` computes runway
 THEN runway is reported as `nil` / `0` (not infinity or panic)
-- Why: avoids divide-by-zero when no spending transactions have been categorized yet.
-
-### Open Questions
-
-- **Guardrail approval (BIG decision):** Adding `internal/analytics` requires registering it in protected file `internal/domain/boundary_test.go`. Confirm maintainer approval before editing `boundary_test.go`.
 
 ### Verification Oracle
 

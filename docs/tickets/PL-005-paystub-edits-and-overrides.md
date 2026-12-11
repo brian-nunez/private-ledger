@@ -26,7 +26,7 @@
 
 ## Acceptance Criteria: Audited Pay-Stub Edits, Override Protection & Manual Entry
 
-### Drafted Criteria
+### Core Criteria
 
 GIVEN committed pay stubs spanning multiple years, months, stub types, and statuses
 WHEN `Controller.ListPayStubs(ctx, filter)` is called with any combination of `Year`, `Month`, `StubType`, `Status`, and `BatchID`
@@ -48,27 +48,23 @@ GIVEN a pay stub that has been manually edited so `overridden_fields_json` is no
 WHEN the same pay stub is later evaluated by `verify.Evaluate` during a re-import
 THEN `verify.Report.Conflicts` contains a conflict naming that pay stub ID and its overridden fields
 
-### Suggested Edge Cases Not Yet Covered
+### Edge Case Criteria
 
 GIVEN a `PayStubAmounts` update where `Gross - PreTax - Fed - State - SS - Med != Net`
 WHEN `Controller.EditPayStubAmounts` is called
 THEN the call fails with `domain.ErrVerificationFailed` and no column, override, or audit row is modified
-- Why: prevents manual edits from breaking the core pay-stub accounting identity.
 
 GIVEN a `PayStubAmounts` update with any negative withholding (`PreTax`, `Fed`, `State`, `SS`, or `Med` `< 0`)
 WHEN `Controller.EditPayStubAmounts` is called
 THEN the call fails with `domain.ErrVerificationFailed` and leaves the pay stub untouched
-- Why: enforces parity with `internal/verify/paystubs.go:105-126`.
 
 GIVEN a pay stub belonging to a committed batch that has at least one pinned override
 WHEN `Controller.Rollback(ctx, batchID, false)` is called
 THEN the rollback fails with `domain.ErrManualOverrideConflict`
-- Why: ensures pay-stub manual edits receive the same rollback protection as transaction manual edits.
 
 GIVEN a `ResetPayStubOverride` call for a field that is not currently in `overridden_fields_json`
 WHEN `Controller.ResetPayStubOverride` is called
-THEN the call succeeds idempotently (or returns a defined sentinel — confirm consistency with `ResetTransactionOverride` in `internal/ledger/adaptors/sqlite/mutations.go`) without corrupting `overridden_fields_json`
-- Why: guarantees identical semantics between transaction and pay-stub override resets.
+THEN the call returns an empty `domain.AuditEvent` with `nil` error, performs no database write, and leaves `overridden_fields_json` unchanged (matching `ResetTransactionOverride` in `internal/ledger/adaptors/sqlite/mutations.go:118-123`)
 
 ### Verification Oracle
 
