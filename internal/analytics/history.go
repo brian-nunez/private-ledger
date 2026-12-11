@@ -12,11 +12,12 @@ import (
 
 // BalanceObservation is an effective-dated account balance or archive transition.
 type BalanceObservation struct {
-	AccountID string
-	Date      domain.Date
-	Group     domain.AccountGroup
-	Balance   domain.Money
-	Archived  bool
+	AccountID     string
+	Date          domain.Date
+	Group         domain.AccountGroup
+	Balance       domain.Money
+	Archived      bool
+	ArchiveChange bool
 }
 
 // NetWorthPoint records balances at the end of a calendar month.
@@ -88,7 +89,7 @@ func buildNetWorthPoints(ordered []BalanceObservation, start, end int) ([]NetWor
 	for month := start; month <= end; month++ {
 		for len(ordered) > 0 && monthNumber(ordered[0].Date) <= month {
 			point := ordered[0]
-			latest[point.AccountID] = point
+			latest[point.AccountID] = applyObservation(latest[point.AccountID], point)
 			ordered = ordered[1:]
 		}
 
@@ -101,6 +102,18 @@ func buildNetWorthPoints(ordered []BalanceObservation, start, end int) ([]NetWor
 	}
 
 	return points, nil
+}
+
+func applyObservation(previous, point BalanceObservation) BalanceObservation {
+	if point.ArchiveChange {
+		previous.Archived = point.Archived
+
+		return previous
+	}
+
+	point.Archived = point.Archived || previous.Archived
+
+	return point
 }
 
 func monthNumber(date domain.Date) int {

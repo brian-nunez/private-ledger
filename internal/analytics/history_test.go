@@ -108,3 +108,41 @@ func TestNetWorthHistoryRejectsInvalidInput(t *testing.T) {
 		t.Fatalf("overflow returned %v", err)
 	}
 }
+
+func TestNetWorthCarriesArchiveStatusUntilUnarchived(t *testing.T) {
+	t.Parallel()
+
+	observations := []analytics.BalanceObservation{
+		{
+			Date:      analyticsDate(t, "2026-01-10"),
+			AccountID: "cash",
+			Group:     domain.AccountGroupCash,
+			Balance:   250,
+		},
+		{
+			Date:          analyticsDate(t, "2026-02-01"),
+			AccountID:     "cash",
+			ArchiveChange: true,
+			Archived:      true,
+		},
+		{
+			Date:      analyticsDate(t, "2026-03-01"),
+			AccountID: "cash",
+			Group:     domain.AccountGroupCash,
+			Balance:   375,
+		},
+		{
+			Date:          analyticsDate(t, "2026-04-01"),
+			AccountID:     "cash",
+			ArchiveChange: true,
+			Archived:      false,
+		},
+	}
+
+	points, err := analytics.NetWorthHistory(observations, 0)
+	if err != nil || len(points) != 4 || points[0].Cash != 250 || points[1].Cash != 0 ||
+		points[2].Cash != 0 ||
+		points[3].Cash != 375 {
+		t.Fatalf("history=%+v (%v)", points, err)
+	}
+}

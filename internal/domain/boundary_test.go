@@ -110,6 +110,7 @@ func allowedPackageImports() map[string][]string {
 			"internal/storage/sqlitevault",
 		},
 		"internal/controller": {
+			"internal/analytics",
 			"internal/domain",
 			"internal/schema",
 			"internal/verify",
