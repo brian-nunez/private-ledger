@@ -43,7 +43,11 @@ export function mountDataEditor(root) {
   return () => render(active);
 }
 
-function editorForm(fields, label, mutate, refresh, feedback) {
+function savedMessage(result) {
+  return result?.ID ? 'Saved · ' + result.ID : 'Saved';
+}
+
+function editorForm(fields, label, mutate, refresh, feedback, describe = savedMessage) {
   const form = element('form', '', 'editor-form');
   for (const spec of fields) form.append(formField(...spec));
   const submit = element('button', label, 'ledger-button primary-button');
@@ -55,7 +59,7 @@ function editorForm(fields, label, mutate, refresh, feedback) {
     feedback.textContent = '';
     try {
       const result = await mutate(Object.fromEntries(new FormData(form)));
-      feedback.textContent = result?.ID ? 'Saved · ' + result.ID : 'Saved';
+      feedback.textContent = describe(result);
       await refresh();
       document.dispatchEvent(new Event('ledger:changed'));
     } catch (error) {
@@ -275,7 +279,9 @@ async function vault(refresh, feedback) {
   }
   return [
     panel('Vault Operations', checks, editorForm([['destination', 'Backup file path']],
-      'Create backup', values => send('vault/backup', 'POST', values), refresh, feedback)),
+      'Create backup', values => send('vault/backup', 'POST', values), refresh, feedback,
+      backup => 'Backup created · ' + backup.Path + '\nSHA-256: ' + backup.SHA256 +
+        '\nSize: ' + backup.SizeBytes + ' bytes · Schema: ' + backup.SchemaVersion)),
     panel('Import Batches', table(['Batch', 'State', 'Format', 'Action'], batches.map(batch => [
       batch.ID, batch.State, batch.SourceFormat, batch.State === 'committed' ? rollbackButton(batch.ID, refresh, feedback) : '—',
     ]))),
