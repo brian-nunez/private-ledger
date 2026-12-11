@@ -2,12 +2,16 @@ package httpapi_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/brian-nunez/private-ledger/internal/controller"
 
 	"github.com/brian-nunez/private-ledger/internal/httpapi"
 )
@@ -129,4 +133,87 @@ func TestHTTPValidatesBodiesAndLimitsImports(t *testing.T) {
 	)
 	requestHTTP(t, server.Client(), http.MethodPatch, base+"accounts/missing", `{"value":"`+
 		strings.Repeat("a", 1<<20)+`"}`, http.StatusRequestEntityTooLarge)
+}
+
+func TestHTTPCSVProfilesAndBatchRejection(t *testing.T) {
+	t.Parallel()
+
+	ctrl := testHTTPController(t)
+	path := filepath.Join(t.TempDir(), "csv-vault.db")
+	server := httptest.NewServer(httpapi.New(ctrl, httpapi.Options{
+		OpenCSV: func(ctx context.Context, raw []byte) (*controller.Controller, error) {
+			dec, err := controller.NewCSVDecoderFromJSON(raw)
+			if err != nil {
+				return nil, err
+			}
+
+			return controller.NewBuilder().WithVaultPath(path).WithDecoder(dec).Build(ctx)
+		},
+	}))
+	t.Cleanup(server.Close)
+
+	base, client := server.URL+apiBaseForTests, server.Client()
+	requestHTTP(t, client, http.MethodPost, base+"import/diff", "{}", http.StatusBadRequest)
+	requestHTTP(
+		t,
+		client,
+		http.MethodPost,
+		base+"import/diff",
+		`{"filename":"x","contents":"y","format":"bad"}`,
+		http.StatusBadRequest,
+	)
+	requestHTTP(
+		t,
+		client,
+		http.MethodPost,
+		base+"import/diff",
+		`{"filename":"x","contents":"y","format":"csv","profile":{}}`,
+		http.StatusBadRequest,
+	)
+	requestHTTP(
+		t,
+		client,
+		http.MethodPost,
+		base+"import/diff",
+		`{"filename":"x.csv","contents":"Date,Desc,Amt\n2026-01-01,Pay,1.00","format":"csv","profile":{"account":{"institution":"Bank","name":"Checking","account_group":"cash","tax_bucket":"taxable"},"date_layout":"YYYY-MM-DD","columns":{"date":"Date","description":"Desc","amount":"Amt"}}}`,
+		http.StatusOK,
+	)
+
+	raw, err := os.ReadFile("../ingest/adaptors/jsonv1/testdata/v1/statement.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	body, err := json.Marshal(
+		map[string]string{"filename": "statement.json", "contents": string(raw)},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	staged := requestHTTP(
+		t,
+		client,
+		http.MethodPost,
+		base+"import/stage",
+		string(body),
+		http.StatusCreated,
+	)
+	id := httpBatchID(t, staged)
+	requestHTTP(
+		t,
+		client,
+		http.MethodPost,
+		base+"batches/"+id+"/reject",
+		`{"reason":"test"}`,
+		http.StatusOK,
+	)
+	requestHTTP(
+		t,
+		client,
+		http.MethodPost,
+		base+"batches/missing/reject",
+		"{}",
+		http.StatusNotFound,
+	)
 }
