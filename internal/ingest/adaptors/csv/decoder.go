@@ -3,6 +3,7 @@ package csv
 import (
 	"bytes"
 	stdcsv "encoding/csv"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -24,7 +25,8 @@ type DecoderBuilder struct {
 // Decoder parses strict profile-mapped CSV statements into canonical
 // schema.ImportPayload values.
 type Decoder struct {
-	profile MappingProfile
+	profile     MappingProfile
+	profileJSON string
 }
 
 // NewDecoderBuilder returns an empty CSV DecoderBuilder.
@@ -72,7 +74,24 @@ func (b *DecoderBuilder) Build() (*Decoder, error) {
 		return nil, err
 	}
 
-	return &Decoder{profile: b.profile}, nil
+	raw, err := json.Marshal(b.profile)
+
+	return &Decoder{profile: b.profile, profileJSON: string(raw)}, errors.Join(err)
+}
+
+// ProfileJSON returns the validated mapping used to interpret CSV bytes.
+func (d *Decoder) ProfileJSON() string {
+	return d.profileJSON
+}
+
+// WithProfileJSON constructs a decoder from an artifact’s stored mapping.
+func (d *Decoder) WithProfileJSON(raw string) (adaptors.Decoder, error) {
+	profile, err := ParseProfile([]byte(raw))
+	if err != nil {
+		return nil, err
+	}
+
+	return NewDecoderBuilder().WithProfile(profile).Build()
 }
 
 // Format returns the adapter's source format identifier ("csv").
@@ -83,6 +102,10 @@ func (d *Decoder) Format() string {
 // Decode strictly parses raw CSV bytes using the configured MappingProfile
 // into a canonical schema.ImportPayload of type statement.
 func (d *Decoder) Decode(raw []byte, originalFilename string) (*schema.ImportPayload, error) {
+	if d.profileJSON == "" {
+		return nil, fmt.Errorf("CSV mapping profile is required: %w", ErrInvalidProfile)
+	}
+
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return nil, fmt.Errorf("empty csv input: %w", ErrInvalidCSV)
 	}

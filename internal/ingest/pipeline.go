@@ -258,10 +258,37 @@ func (p *Pipeline) StageAndVerify(
 		return nil, err
 	}
 
+	var profileJSON string
+
+	if decoder, ok := p.decoders[strings.TrimSpace(format)].(adaptors.ProfiledDecoder); ok {
+		profileJSON = decoder.ProfileJSON()
+	}
+
+	return p.stageDecoded(ctx, payload, raw, filename, profileJSON)
+}
+
+// StageArtifact replays an artifact using its original decoder configuration.
+func (p *Pipeline) StageArtifact(
+	ctx context.Context,
+	input domain.RawArtifact,
+) (*StageResult, error) {
+	payload, err := p.decodeArtifact(input)
+	if err != nil {
+		return nil, err
+	}
+
+	return p.stageDecoded(ctx, payload, input.RawBytes, input.OriginalFilename, input.ProfileJSON)
+}
+
+func (p *Pipeline) stageDecoded(
+	ctx context.Context, payload *schema.ImportPayload, raw []byte, filename, profileJSON string,
+) (*StageResult, error) {
 	artifact, batchRec, err := p.buildStagedRecords(payload, raw, filename)
 	if err != nil {
 		return nil, err
 	}
+
+	artifact.ProfileJSON = profileJSON
 
 	if err = p.store.StageBatch(ctx, artifact, batchRec); err != nil {
 		return nil, fmt.Errorf("stage batch: %w", err)
@@ -297,6 +324,7 @@ func (p *Pipeline) buildStagedRecords(
 		SchemaVersion:    origVersion,
 		OriginalFilename: filename,
 		RawBytes:         slices.Clone(raw),
+		ProfileJSON:      "",
 		CreatedAt:        now,
 	}
 	batchRec := domain.ImportBatch{
@@ -360,7 +388,7 @@ func (p *Pipeline) Commit(ctx context.Context, batchID string) (*CommitResult, e
 		return nil, err
 	}
 
-	payload, err := p.decode(artifact.SourceFormat, artifact.RawBytes, artifact.OriginalFilename)
+	payload, err := p.decodeArtifact(artifact)
 	if err != nil {
 		return nil, err
 	}
@@ -506,6 +534,25 @@ func (p *Pipeline) decode(
 	payload, err := decoder.Decode(raw, filename)
 	if err != nil {
 		return nil, fmt.Errorf("decode %s payload: %w", format, err)
+	}
+
+	return payload, nil
+}
+
+func (p *Pipeline) decodeArtifact(artifact domain.RawArtifact) (*schema.ImportPayload, error) {
+	configured, ok := p.decoders[strings.TrimSpace(artifact.SourceFormat)].(adaptors.ProfiledDecoder)
+	if !ok {
+		return p.decode(artifact.SourceFormat, artifact.RawBytes, artifact.OriginalFilename)
+	}
+
+	decoder, err := configured.WithProfileJSON(artifact.ProfileJSON)
+	if err != nil {
+		return nil, fmt.Errorf("load stored profile for artifact %q: %w", artifact.SHA256, err)
+	}
+
+	payload, err := decoder.Decode(artifact.RawBytes, artifact.OriginalFilename)
+	if err != nil {
+		return nil, fmt.Errorf("decode stored artifact %q: %w", artifact.SHA256, err)
 	}
 
 	return payload, nil

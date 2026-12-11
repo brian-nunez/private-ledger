@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/brian-nunez/private-ledger/internal/domain"
+	"github.com/brian-nunez/private-ledger/internal/ingest/adaptors"
 	csvadaptor "github.com/brian-nunez/private-ledger/internal/ingest/adaptors/csv"
 	"github.com/brian-nunez/private-ledger/internal/schema"
 )
@@ -423,5 +424,58 @@ func TestDecodeDebitCreditAndDateLayoutErrors(t *testing.T) {
 	)
 	if err != nil || pEmptyBal.Statement.Transactions[0].RunningBalance != nil {
 		t.Fatalf("expected nil RunningBalance, got (%+v, %v)", pEmptyBal, err)
+	}
+}
+
+func TestZeroCSVDecoderRequiresProfile(t *testing.T) {
+	t.Parallel()
+
+	decoder := &csvadaptor.Decoder{}
+	if _, err := decoder.Decode(
+		[]byte("Date,Description,Amount"),
+		"statement.csv",
+	); !errors.Is(
+		err,
+		csvadaptor.ErrInvalidProfile,
+	) {
+		t.Fatalf("decode without mapping: %v", err)
+	}
+}
+
+func TestCSVDecoderProfileRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	unconfigured := &csvadaptor.Decoder{}
+	if _, err := unconfigured.WithProfileJSON(""); !errors.Is(err, csvadaptor.ErrInvalidProfile) {
+		t.Fatalf("missing stored profile: %v", err)
+	}
+
+	profile := `{
+		"account":{"institution":"Bank","name":"Checking","account_group":"cash","tax_bucket":"taxable"},
+		"date_layout":"YYYY-MM-DD",
+		"invert_sign":true,
+		"columns":{"date":"Date","description":"Desc","amount":"Amt"}
+	}`
+
+	configured, err := unconfigured.WithProfileJSON(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	profiled, ok := configured.(adaptors.ProfiledDecoder)
+	if !ok {
+		t.Fatal("CSV decoder does not retain its mapping")
+	}
+
+	configured, err = unconfigured.WithProfileJSON(profiled.ProfileJSON())
+	if err != nil {
+		t.Fatalf("decode stored profile: %v", err)
+	}
+
+	raw := []byte("Date,Desc,Amt\n2026-12-01,Payment,10.00\n")
+
+	payload, err := configured.Decode(raw, "statement.csv")
+	if err != nil || payload.SourceFormat != csvadaptor.FormatName {
+		t.Fatalf("reconstructed decoder: %v, %v", payload, err)
 	}
 }

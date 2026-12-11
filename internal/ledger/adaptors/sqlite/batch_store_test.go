@@ -148,6 +148,11 @@ func TestStageBatchRollsBackArtifactOnInvalidBatch(t *testing.T) {
 		t.Fatalf("raw artifact count after failure = %d, %v, want 0", count, err)
 	}
 
+	missingBytes := artifact
+	missingBytes.RawBytes = nil
+	batch.State = domain.BatchStateStaged
+	requireWriteError(t, repo.StageBatch(ctx, missingBytes, batch), "load raw artifact profile")
+
 	execWriteFixture(t, vault, `CREATE TRIGGER reject_artifact BEFORE INSERT ON raw_artifacts
 		BEGIN SELECT RAISE(ABORT, 'raw artifact write rejected'); END`)
 
@@ -918,4 +923,43 @@ func TestRollbackRejectsCorruptedRemainingBalance(t *testing.T) {
 	_, err := repo.RollbackBatch(t.Context(), "batch", false)
 	requireWriteError(t, err, "query latest remaining statement balance")
 	requireBatchState(t, repo, "batch", domain.BatchStateCommitted)
+}
+
+func TestStageBatchRejectsDifferentProfileForSameArtifact(t *testing.T) {
+	t.Parallel()
+
+	repo, _ := openWriteRepo(t)
+	ctx := t.Context()
+	raw := domain.RawArtifact{
+		SHA256: "csv-sha", SourceFormat: "csv", SchemaVersion: 1,
+		OriginalFilename: "statement.csv", RawBytes: []byte("data"),
+		ProfileJSON: `{"invert_sign":true}`,
+	}
+	batch := domain.ImportBatch{
+		ID: "first", State: domain.BatchStateStaged,
+		SourceFormat: "csv", SchemaVersion: 1, ArtifactSHA256: raw.SHA256,
+	}
+
+	if err := repo.StageBatch(ctx, raw, batch); err != nil {
+		t.Fatal(err)
+	}
+
+	raw.ProfileJSON = `{"invert_sign":false}`
+	batch.ID = "second"
+
+	if err := repo.StageBatch(ctx, raw, batch); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("stage with changed profile: %v", err)
+	}
+
+	if _, err := repo.GetBatch(ctx, batch.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("conflicting batch was persisted: %v", err)
+	}
+
+	if _, stored, err := repo.GetBatchWithArtifact(
+		ctx,
+		"first",
+	); err != nil ||
+		stored.ProfileJSON != `{"invert_sign":true}` {
+		t.Fatalf("original mapping changed: %q (%v)", stored.ProfileJSON, err)
+	}
 }

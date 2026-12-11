@@ -76,3 +76,28 @@ func TestControllerCSVIngestionDiffImportReplayAndRollback(t *testing.T) {
 		t.Fatalf("Rollback csv batch: %v", rbErr)
 	}
 }
+
+func TestControllerCSVProfileHelpers(t *testing.T) {
+	t.Parallel()
+
+	if _, err := controller.ParseCSVProfile([]byte(`{bad`)); err == nil {
+		t.Fatal("expected ParseCSVProfile error on invalid json")
+	}
+
+	prof, err := controller.ParseCSVProfile([]byte(`{
+		"account": {"institution":"Chase","name":"Chk","account_group":"cash","tax_bucket":"taxable"},
+		"date_layout": "YYYY-MM-DD",
+		"columns": {"date":"Date","description":"Desc","amount":"Amt"}
+	}`))
+	if err != nil {
+		t.Fatalf("ParseCSVProfile: %v", err)
+	}
+
+	if _, err = controller.NewCSVDecoder(prof); err != nil {
+		t.Fatalf("NewCSVDecoder valid: %v", err)
+	}
+
+	if _, err = controller.NewCSVDecoder(controller.CSVProfile{}); err == nil {
+		t.Fatal("expected NewCSVDecoder error on empty profile")
+	}
+}

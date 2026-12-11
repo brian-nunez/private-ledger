@@ -132,7 +132,7 @@ func TestVaultBackupToWALAndIndependentVerification(t *testing.T) {
 	wantSHA := hex.EncodeToString(sum[:])
 
 	if res.Path != backupPath || res.SHA256 != wantSHA ||
-		res.SizeBytes != int64(len(raw)) || res.SchemaVersion != 2 {
+		res.SizeBytes != int64(len(raw)) || res.SchemaVersion != 3 {
 		t.Fatalf("unexpected BackupResult: %+v", res)
 	}
 

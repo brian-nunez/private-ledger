@@ -158,6 +158,7 @@ type RawArtifact struct {
 	SchemaVersion    int
 	OriginalFilename string
 	RawBytes         []byte
+	ProfileJSON      string
 	CreatedAt        string
 }
 
