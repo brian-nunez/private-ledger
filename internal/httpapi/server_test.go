@@ -187,3 +187,85 @@ func readHTTP(t *testing.T, client *http.Client, r *http.Request, status int) []
 
 	return raw
 }
+
+const apiBaseForTests = "/api/v1/"
+
+func TestHTTPQueryParsingAndStaticFallback(t *testing.T) {
+	t.Parallel()
+
+	ctrl := testHTTPController(t)
+	static := http.HandlerFunc(
+		func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) },
+	)
+	s := httptest.NewServer(httpapi.New(ctrl, httpapi.Options{Static: static}))
+	t.Cleanup(s.Close)
+
+	requestHTTP(t, s.Client(), http.MethodGet, s.URL+"/", "", http.StatusNoContent)
+
+	for _, route := range []string{
+		"analytics/income?year=bad", "transactions?to=bad", "pay-stubs?year=no", "pay-stubs?month=no",
+		"analytics/projections?year=no", "analytics/projections?month=no", "analytics/projections?years=no",
+	} {
+		requestHTTP(
+			t,
+			s.Client(),
+			http.MethodGet,
+			s.URL+apiBaseForTests+route,
+			"",
+			http.StatusBadRequest,
+		)
+	}
+
+	requestHTTP(
+		t,
+		s.Client(),
+		http.MethodGet,
+		s.URL+apiBaseForTests+"transactions?from=2026-01-01&to=2026-12-31",
+		"",
+		http.StatusOK,
+	)
+	requestHTTP(t, s.Client(), http.MethodGet, s.URL+apiBaseForTests+"pay-stubs?year=2026&month=1",
+		"", http.StatusOK)
+
+	if err := ctrl.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	requestHTTP(
+		t,
+		s.Client(),
+		http.MethodGet,
+		s.URL+apiBaseForTests+"export",
+		"",
+		http.StatusInternalServerError,
+	)
+}
+
+func TestHTTPOriginChecksCanonicalHTTPSAndRejectsMalformedOrigin(t *testing.T) {
+	t.Parallel()
+
+	handler := httpapi.New(testHTTPController(t), httpapi.Options{})
+	for _, tc := range []struct {
+		origin string
+		status int
+	}{
+		{"https://localhost", http.StatusOK},
+		{"https://localhost/bad", http.StatusForbidden},
+		{"://", http.StatusForbidden},
+	} {
+		req := httptest.NewRequestWithContext(
+			t.Context(),
+			http.MethodPost,
+			"https://localhost/api/v1/rules/apply",
+			nil,
+		)
+		req.Header.Set("Origin", tc.origin)
+
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+
+		if w.Code != tc.status {
+			t.Fatalf("origin %q: got %d want %d", tc.origin, w.Code, tc.status)
+		}
+	}
+}
