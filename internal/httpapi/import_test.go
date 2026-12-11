@@ -1,0 +1,132 @@
+package httpapi_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/brian-nunez/private-ledger/internal/httpapi"
+)
+
+func TestHTTPStagesCommitsAndRollsBackStatement(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(httpapi.New(testHTTPController(t), httpapi.Options{}))
+	t.Cleanup(server.Close)
+
+	raw, err := os.ReadFile("../ingest/adaptors/jsonv1/testdata/v1/statement.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	body, err := json.Marshal(
+		map[string]string{"filename": "statement.json", "contents": string(raw)},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	base := server.URL + "/api/v1/"
+	client := server.Client()
+
+	preview := requestHTTP(
+		t,
+		client,
+		http.MethodPost,
+		base+"import/diff",
+		string(body),
+		http.StatusOK,
+	)
+	if !bytes.Contains(preview, []byte(`"ToAdd":2`)) {
+		t.Fatalf("unexpected diff: %s", preview)
+	}
+
+	staged := requestHTTP(
+		t,
+		client,
+		http.MethodPost,
+		base+"import/stage",
+		string(body),
+		http.StatusCreated,
+	)
+	id := httpBatchID(t, staged)
+
+	requestHTTP(t, client, http.MethodPost, base+"batches/"+id+"/commit", "", http.StatusOK)
+	requestHTTP(t, client, http.MethodPost, base+"import", string(body), http.StatusConflict)
+	requestHTTP(t, client, http.MethodPost, base+"batches/"+id+"/rollback", "{}", http.StatusOK)
+
+	out := requestHTTP(t, client, http.MethodGet, base+"transactions", "", http.StatusOK)
+	if !bytes.Contains(out, []byte(`"data":[]`)) {
+		t.Fatalf("rollback retained transactions: %s", out)
+	}
+}
+
+func httpBatchID(t *testing.T, staged []byte) string {
+	t.Helper()
+
+	var response struct {
+		Data struct {
+			Batch struct {
+				ID string `json:"ID"`
+			} `json:"Batch"`
+		} `json:"data"`
+	}
+
+	if err := json.Unmarshal(staged, &response); err != nil || response.Data.Batch.ID == "" {
+		t.Fatalf("staged batch ID: %v, body=%s", err, staged)
+	}
+
+	return response.Data.Batch.ID
+}
+
+func TestHTTPValidatesBodiesAndLimitsImports(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(httpapi.New(testHTTPController(t), httpapi.Options{}))
+	t.Cleanup(server.Close)
+
+	base := server.URL + "/api/v1/"
+
+	for _, body := range []string{"{", "{} {}", "null", `{"unrecognized":true}`} {
+		requestHTTP(
+			t,
+			server.Client(),
+			http.MethodPatch,
+			base+"accounts/missing",
+			body,
+			http.StatusBadRequest,
+		)
+	}
+
+	requestHTTP(
+		t,
+		server.Client(),
+		http.MethodGet,
+		base+"accounts/missing",
+		"",
+		http.StatusNotFound,
+	)
+	requestHTTP(
+		t,
+		server.Client(),
+		http.MethodGet,
+		base+"transactions?from=bad",
+		"",
+		http.StatusBadRequest,
+	)
+	requestHTTP(
+		t,
+		server.Client(),
+		http.MethodPost,
+		base+"import/stage",
+		`{"filename":"test","contents":"`+
+			strings.Repeat("a", 16<<20)+`"}`,
+		http.StatusRequestEntityTooLarge,
+	)
+	requestHTTP(t, server.Client(), http.MethodPatch, base+"accounts/missing", `{"value":"`+
+		strings.Repeat("a", 1<<20)+`"}`, http.StatusRequestEntityTooLarge)
+}

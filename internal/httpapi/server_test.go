@@ -1,0 +1,189 @@
+package httpapi_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/brian-nunez/private-ledger/internal/httpapi"
+
+	"github.com/brian-nunez/private-ledger/internal/controller"
+)
+
+func testHTTPController(t *testing.T) *controller.Controller {
+	t.Helper()
+
+	ctrl, err := controller.NewBuilder().
+		WithVaultPath(filepath.Join(t.TempDir(), "vault.db")).
+		Build(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = ctrl.Close() })
+
+	return ctrl
+}
+
+func TestHTTPReadsAndExactMoney(t *testing.T) {
+	t.Parallel()
+
+	ctrl := testHTTPController(t)
+
+	statement, err := os.ReadFile("../ingest/adaptors/jsonv1/testdata/v1/statement.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err = ctrl.Import(t.Context(), statement, "statement.json"); err != nil {
+		t.Fatal(err)
+	}
+
+	server := httptest.NewServer(httpapi.New(ctrl, httpapi.Options{}))
+	t.Cleanup(server.Close)
+
+	for _, route := range []string{
+		"health", "vault/integrity", "vault/replay", "accounts", "transactions", "pay-stubs",
+		"batches", "audit", "export", "taxonomy/flow-types", "taxonomy/buckets", "taxonomy/merchant-groups",
+		"rules", "analytics/overview", "analytics/cashflow", "analytics/income", "analytics/projections", "income/periods",
+	} {
+		body := requestHTTP(
+			t,
+			server.Client(),
+			http.MethodGet,
+			server.URL+"/api/v1/"+route,
+			"",
+			http.StatusOK,
+		)
+		if !json.Valid(body) {
+			t.Fatalf("%s returned invalid JSON: %s", route, body)
+		}
+
+		if route == "transactions" && (!bytes.Contains(body, []byte(`"cents":-567`)) ||
+			!bytes.Contains(body, []byte(`"decimal":"-5.67"`)) ||
+			!bytes.Contains(body, []byte(`"PostedDate":"2026-11-27"`))) {
+			t.Fatalf("transaction values not encoded exactly: %s", body)
+		}
+	}
+}
+
+func TestHTTPRejectsWrongHostAndOrigin(t *testing.T) {
+	t.Parallel()
+
+	handler := httpapi.New(testHTTPController(t), httpapi.Options{})
+
+	for _, tc := range []struct {
+		host   string
+		origin string
+		url    string
+		want   int
+	}{
+		{"external.example", "", "/api/v1/health", http.StatusForbidden},
+		{"127.0.0.1:80", "http://evil.example", "/api/v1/rules/apply", http.StatusForbidden},
+		{"127.0.0.1:80", "http://127.0.0.1:80", "/api/v1/rules/apply", http.StatusOK},
+	} {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, tc.url, nil)
+		r.Host = tc.host
+		r.Header.Set("Origin", tc.origin)
+
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+
+		if w.Code != tc.want {
+			t.Fatalf("host %q and origin %q: status=%d body=%s", tc.host, tc.origin, w.Code, w.Body)
+		}
+	}
+}
+
+func TestRemoteHTTPRequiresTLSAndToken(t *testing.T) {
+	t.Parallel()
+
+	handler := httpapi.New(
+		testHTTPController(t),
+		httpapi.Options{RemoteToken: "synthetic-test-token"},
+	)
+	plain := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/"+"health", nil)
+	plain.Header.Set("Authorization", "Bearer synthetic-test-token")
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, plain)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("remote authorization accepted plain HTTP: %d", rec.Code)
+	}
+
+	server := httptest.NewTLSServer(handler)
+	t.Cleanup(server.Close)
+
+	requestHTTP(
+		t,
+		server.Client(),
+		http.MethodGet,
+		server.URL+"/api/v1/"+"health",
+		"",
+		http.StatusUnauthorized,
+	)
+
+	r, err := http.NewRequestWithContext(
+		t.Context(),
+		http.MethodGet,
+		server.URL+"/api/v1/"+"health",
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r.Header.Set("Authorization", "Bearer synthetic-test-token")
+	readHTTP(t, server.Client(), r, http.StatusOK)
+}
+
+func requestHTTP(
+	t *testing.T,
+	client *http.Client,
+	method, target, body string,
+	status int,
+) []byte {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(t.Context(), method, target, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+
+	return readHTTP(t, client, req, status)
+}
+
+func readHTTP(t *testing.T, client *http.Client, r *http.Request, status int) []byte {
+	t.Helper()
+
+	res, err := client.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = res.Body.Close() }()
+
+	raw, err := io.ReadAll(res.Body)
+	if err != nil || res.StatusCode != status {
+		t.Fatalf(
+			"%s %s: status=%d want=%d body=%s err=%v",
+			r.Method,
+			r.URL,
+			res.StatusCode,
+			status,
+			raw,
+			err,
+		)
+	}
+
+	return raw
+}
