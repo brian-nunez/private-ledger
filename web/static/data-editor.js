@@ -123,8 +123,8 @@ async function payroll(refresh, feedback) {
       periods.map(row => [String(row.Month), row.Status, money(row.Pay), money(row.Bonus), money(row.SS)])),
       editorForm([
         ['year', 'Year', String(currentYear())], ['month', 'Month', '1'],
-        ['field', 'Field', '', [['pay', 'Pay'], ['bonus', 'Bonus'], ['passive', 'Passive']]],
-        ['value', 'New amount'], ['reason', 'Reason'],
+        ['field', 'Field', '', [['pay_cents', 'Pay'], ['bonus_cents', 'Bonus'], ['passive_cents', 'Passive']]],
+        ['value', 'New amount (cents)'], ['reason', 'Reason'],
       ], 'Update period', values => send('income/periods', 'PATCH',
         { ...values, year: Number(values.year), month: Number(values.month) }), refresh, feedback)),
   ];
