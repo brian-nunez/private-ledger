@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -266,6 +267,81 @@ func TestHTTPOriginChecksCanonicalHTTPSAndRejectsMalformedOrigin(t *testing.T) {
 
 		if w.Code != tc.status {
 			t.Fatalf("origin %q: got %d want %d", tc.origin, w.Code, tc.status)
+		}
+	}
+}
+
+func TestHTTPExportIncludesOriginalBytesOnlyOnRequest(t *testing.T) {
+	t.Parallel()
+
+	ctrl := testHTTPController(t)
+
+	statement, err := os.ReadFile("../ingest/adaptors/jsonv1/testdata/v1/statement.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err = ctrl.Import(t.Context(), statement, "statement.json"); err != nil {
+		t.Fatal(err)
+	}
+
+	s := httptest.NewServer(httpapi.New(ctrl, httpapi.Options{}))
+	t.Cleanup(s.Close)
+
+	encoded := []byte(base64.StdEncoding.EncodeToString(statement))
+
+	for _, tc := range []struct {
+		query string
+		raw   bool
+	}{
+		{"", false},
+		{"?include_raw=true", true},
+	} {
+		body := requestHTTP(
+			t,
+			s.Client(),
+			http.MethodGet,
+			s.URL+apiBaseForTests+"export"+tc.query,
+			"",
+			http.StatusOK,
+		)
+		if bytes.Contains(body, encoded) != tc.raw {
+			t.Fatalf("unexpected raw bytes inclusion for query %q", tc.query)
+		}
+	}
+}
+
+func TestHTTPReadReturnsExpectedDataShape(t *testing.T) {
+	t.Parallel()
+
+	s := httptest.NewServer(httpapi.New(testHTTPController(t), httpapi.Options{}))
+	t.Cleanup(s.Close)
+
+	for _, tc := range []struct {
+		route  string
+		length int
+	}{
+		{"income/periods?year=2025", 0},
+		{"analytics/projections?year=2026&month=1&years=2", 2},
+	} {
+		body := requestHTTP(
+			t,
+			s.Client(),
+			http.MethodGet,
+			s.URL+apiBaseForTests+tc.route,
+			"",
+			http.StatusOK,
+		)
+
+		var response struct {
+			Data []json.RawMessage `json:"data"`
+		}
+		if err := json.Unmarshal(
+			body,
+			&response,
+		); err != nil || response.Data == nil ||
+			len(response.Data) != tc.length {
+			t.Fatalf("unexpected response for %s: %s (%v)", tc.route, body, err)
 		}
 	}
 }
