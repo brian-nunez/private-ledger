@@ -181,7 +181,9 @@ func (b *Builder) wireController(
 		WithReader(repo).
 		WithWriter(repo).
 		WithAccounts(repo).
-		WithPayStubs(repo)
+		WithPayStubs(repo).
+		WithTaxonomy(repo).
+		WithRules(repo)
 	for _, observer := range auditObservers {
 		serviceBuilder = serviceBuilder.WithObserver(observer)
 	}
@@ -591,6 +593,181 @@ func (c *Controller) ResetPayStubOverride(
 	}
 
 	return event, nil
+}
+
+// ListFlowTypes returns all flow types.
+func (c *Controller) ListFlowTypes(ctx context.Context) ([]domain.FlowType, error) {
+	items, err := c.ledger.ListFlowTypes(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("controller list flow types: %w", err)
+	}
+
+	return items, nil
+}
+
+// SaveFlowType persists a custom flow type with audit logging.
+func (c *Controller) SaveFlowType(
+	ctx context.Context,
+	ft domain.FlowType,
+	reason string,
+) (domain.FlowType, domain.AuditEvent, error) {
+	saved, ev, err := c.ledger.SaveFlowType(ctx, ft, reason)
+	if err != nil {
+		return domain.FlowType{}, domain.AuditEvent{}, fmt.Errorf(
+			"controller save flow type: %w",
+			err,
+		)
+	}
+
+	return saved, ev, nil
+}
+
+// DeleteFlowType removes an unused custom flow type with audit logging.
+func (c *Controller) DeleteFlowType(
+	ctx context.Context,
+	id, reason string,
+) (domain.AuditEvent, error) {
+	ev, err := c.ledger.DeleteFlowType(ctx, id, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf("controller delete flow type: %w", err)
+	}
+
+	return ev, nil
+}
+
+// ListBuckets returns all buckets.
+func (c *Controller) ListBuckets(ctx context.Context) ([]domain.Bucket, error) {
+	items, err := c.ledger.ListBuckets(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("controller list buckets: %w", err)
+	}
+
+	return items, nil
+}
+
+// SaveBucket persists a custom bucket with audit logging.
+func (c *Controller) SaveBucket(
+	ctx context.Context,
+	b domain.Bucket,
+	reason string,
+) (domain.Bucket, domain.AuditEvent, error) {
+	saved, ev, err := c.ledger.SaveBucket(ctx, b, reason)
+	if err != nil {
+		return domain.Bucket{}, domain.AuditEvent{}, fmt.Errorf("controller save bucket: %w", err)
+	}
+
+	return saved, ev, nil
+}
+
+// DeleteBucket removes an unused custom bucket with audit logging.
+func (c *Controller) DeleteBucket(
+	ctx context.Context,
+	id, reason string,
+) (domain.AuditEvent, error) {
+	ev, err := c.ledger.DeleteBucket(ctx, id, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf("controller delete bucket: %w", err)
+	}
+
+	return ev, nil
+}
+
+// ListMerchantGroups returns all merchant groups.
+func (c *Controller) ListMerchantGroups(ctx context.Context) ([]domain.MerchantGroup, error) {
+	items, err := c.ledger.ListMerchantGroups(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("controller list merchant groups: %w", err)
+	}
+
+	return items, nil
+}
+
+// SaveMerchantGroup persists a merchant group.
+func (c *Controller) SaveMerchantGroup(ctx context.Context, group domain.MerchantGroup) error {
+	if err := c.ledger.SaveMerchantGroup(ctx, group); err != nil {
+		return fmt.Errorf("controller save merchant group: %w", err)
+	}
+
+	return nil
+}
+
+// DeleteMerchantGroup removes an unused merchant group with audit logging.
+func (c *Controller) DeleteMerchantGroup(
+	ctx context.Context,
+	id, reason string,
+) (domain.AuditEvent, error) {
+	ev, err := c.ledger.DeleteMerchantGroup(ctx, id, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf("controller delete merchant group: %w", err)
+	}
+
+	return ev, nil
+}
+
+// ListCategorizationRules returns all categorization rules ordered by priority.
+func (c *Controller) ListCategorizationRules(
+	ctx context.Context,
+) ([]domain.CategorizationRule, error) {
+	items, err := c.ledger.ListCategorizationRules(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("controller list categorization rules: %w", err)
+	}
+
+	return items, nil
+}
+
+// SaveCategorizationRule persists a categorization rule.
+func (c *Controller) SaveCategorizationRule(
+	ctx context.Context,
+	rule domain.CategorizationRule,
+) error {
+	if err := c.ledger.SaveCategorizationRule(ctx, rule); err != nil {
+		return fmt.Errorf("controller save categorization rule: %w", err)
+	}
+
+	return nil
+}
+
+// DeleteCategorizationRule deletes a categorization rule with audit logging.
+func (c *Controller) DeleteCategorizationRule(
+	ctx context.Context,
+	id, reason string,
+) (domain.AuditEvent, error) {
+	ev, err := c.ledger.DeleteCategorizationRule(ctx, id, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf("controller delete categorization rule: %w", err)
+	}
+
+	return ev, nil
+}
+
+// CreateRuleFromTransaction creates a categorization rule from an existing transaction.
+func (c *Controller) CreateRuleFromTransaction(
+	ctx context.Context,
+	txID, pattern string,
+	mode domain.MatchMode,
+	priority int,
+	reason string,
+) (domain.CategorizationRule, domain.AuditEvent, error) {
+	rule, ev, err := c.ledger.CreateRuleFromTransaction(ctx, txID, pattern, mode, priority, reason)
+	if err != nil {
+		return domain.CategorizationRule{}, domain.AuditEvent{}, fmt.Errorf(
+			"controller create rule from transaction: %w",
+			err,
+		)
+	}
+
+	return rule, ev, nil
+}
+
+// ApplyRules evaluates all enabled categorization rules against unpinned transaction fields.
+func (c *Controller) ApplyRules(ctx context.Context) (ledger.RuleApplyResult, error) {
+	res, err := c.ledger.ApplyRules(ctx)
+	if err != nil {
+		return ledger.RuleApplyResult{}, fmt.Errorf("controller apply rules: %w", err)
+	}
+
+	return res, nil
 }
 
 func (c *Controller) notifyAuditEvents(events ...domain.AuditEvent) {
