@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/brian-nunez/private-ledger/internal/domain"
 	"github.com/brian-nunez/private-ledger/internal/ledger"
 	"github.com/brian-nunez/private-ledger/internal/storage/sqlitevault"
 )
@@ -90,6 +91,28 @@ func FuzzListTransactionsOnClosedVault(f *testing.F) {
 		rows, err := repo.ListTransactions(t.Context(), filter)
 		if rows != nil || !errors.Is(err, sqlitevault.ErrVaultNotOpen) {
 			t.Fatalf("closed vault returned rows=%v, error=%v", rows, err)
+		}
+	})
+}
+
+func FuzzListTransactionsRejectsReversedDates(f *testing.F) {
+	f.Add("2026-12-01", "2026-11-01")
+
+	repo, _ := openWriteRepoAt(f, ":memory:")
+
+	f.Fuzz(func(t *testing.T, fromRaw, toRaw string) {
+		from, fromErr := domain.ParseDate(fromRaw)
+		to, toErr := domain.ParseDate(toRaw)
+		if fromErr != nil || toErr != nil || fromRaw <= toRaw {
+			return
+		}
+
+		rows, err := repo.ListTransactions(t.Context(), ledger.TransactionFilter{
+			DateFrom: from,
+			DateTo:   to,
+		})
+		if rows != nil || !errors.Is(err, domain.ErrInvalidDate) {
+			t.Fatalf("reversed dates %q to %q returned rows=%v, error=%v", fromRaw, toRaw, rows, err)
 		}
 	})
 }
