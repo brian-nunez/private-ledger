@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/brian-nunez/private-ledger/internal/controller"
@@ -138,6 +139,13 @@ func TestCLIJSONTransactionsEditAndRollback(t *testing.T) {
 		"--reason",
 		"test",
 	)
+
+	reset := runCLIExpectJSONOK(t, "reset-override", "reset-override", "--format", "json",
+		"--vault", vaultPath, "--entity", "transaction", "--id", txEnv.Data[0].ID,
+		"--field", "display_description", "--reason", "release pin")
+	if !strings.Contains(reset, `"reason":"release pin"`) {
+		t.Fatalf("reset audit missing reason: %s", reset)
+	}
 
 	runCLIExpectJSONOK(
 		t, "rollback", "rollback", "--format", "json", "--vault", vaultPath,

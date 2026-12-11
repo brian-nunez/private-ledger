@@ -86,7 +86,8 @@ func isConflictError(err error) bool {
 }
 
 func isVerificationError(err error) bool {
-	return errors.Is(err, domain.ErrVerificationFailed) ||
+	return errors.Is(err, controller.ErrBackupInvalid) ||
+		errors.Is(err, domain.ErrVerificationFailed) ||
 		errors.Is(err, domain.ErrInvalidMoney) ||
 		errors.Is(err, domain.ErrInvalidDate) ||
 		errors.Is(err, domain.ErrInvalidRate) ||
