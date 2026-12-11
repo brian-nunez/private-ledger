@@ -1,0 +1,96 @@
+package controller_test
+
+import (
+	"bytes"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/brian-nunez/private-ledger/internal/controller"
+	"github.com/brian-nunez/private-ledger/internal/export"
+)
+
+type failingExportWriter struct {
+	err error
+}
+
+func (f failingExportWriter) Write(_ []byte) (int, error) {
+	return 0, f.err
+}
+
+func TestControllerExportVaultBundleDeterministicAndRawArtifacts(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	ctrl := openIncomeTestController(t)
+
+	// Empty vault exports presets and [] for empty slices.
+	var emptyBuf bytes.Buffer
+	if err := ctrl.ExportVaultBundle(ctx, controller.ExportOptions{
+		IncludeRawArtifacts: false,
+		ExportedAt:          "2026-12-01T00:00:00Z",
+	}, &emptyBuf); err != nil {
+		t.Fatalf("ExportVaultBundle empty: %v", err)
+	}
+
+	if strings.Contains(emptyBuf.String(), ": null") {
+		t.Fatal("empty export must not contain null slices")
+	}
+
+	emptyBundle, _, err := export.DecodeBundleV1(&emptyBuf)
+	if err != nil || len(emptyBundle.FlowTypes) == 0 || len(emptyBundle.Buckets) == 0 {
+		t.Fatalf("expected preset flow_types and buckets, got (%+v, %v)", emptyBundle, err)
+	}
+
+	// Import statement and verify raw_artifacts inclusion + determinism.
+	if _, impErr := ctrl.Import(
+		ctx,
+		readGoldenFixture(t, "statement.json"),
+		"statement.json",
+	); impErr != nil {
+		t.Fatalf("Import: %v", impErr)
+	}
+
+	opts := controller.ExportOptions{
+		IncludeRawArtifacts: true,
+		ExportedAt:          "2026-12-01T00:00:00Z",
+	}
+
+	var b1, b2 bytes.Buffer
+	if err = ctrl.ExportVaultBundle(ctx, opts, &b1); err != nil {
+		t.Fatalf("Export 1: %v", err)
+	}
+
+	if err = ctrl.ExportVaultBundle(ctx, opts, &b2); err != nil {
+		t.Fatalf("Export 2: %v", err)
+	}
+
+	if !bytes.Equal(b1.Bytes(), b2.Bytes()) {
+		t.Fatal("consecutive exports were not byte-for-byte identical")
+	}
+
+	bundle, _, err := export.DecodeBundleV1(&b1)
+	if err != nil || len(bundle.RawArtifacts) != 1 || len(bundle.RawArtifacts[0].RawBytes) == 0 {
+		t.Fatalf("expected 1 raw artifact in export, got (%+v, %v)", bundle.RawArtifacts, err)
+	}
+
+	// Writer error propagates wrapped.
+	ioErr := errors.New("write failed")
+	if err = ctrl.ExportVaultBundle(
+		ctx,
+		opts,
+		failingExportWriter{err: ioErr},
+	); !errors.Is(
+		err,
+		ioErr,
+	) {
+		t.Fatalf("expected ioErr, got %v", err)
+	}
+
+	// Closed vault returns error.
+	_ = ctrl.Close()
+
+	if err = ctrl.ExportVaultBundle(ctx, opts, &b1); err == nil {
+		t.Fatal("expected error on closed vault")
+	}
+}

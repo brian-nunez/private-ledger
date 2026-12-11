@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/brian-nunez/private-ledger/internal/domain"
+	"github.com/brian-nunez/private-ledger/internal/export"
 	"github.com/brian-nunez/private-ledger/internal/ingest"
 	"github.com/brian-nunez/private-ledger/internal/ingest/adaptors"
 	"github.com/brian-nunez/private-ledger/internal/ingest/adaptors/jsonv1"
@@ -85,6 +86,9 @@ type ReplayDrift = ingest.ReplayDrift
 
 // ReplayBatchError aliases ingest.ReplayBatchError for thin entry points.
 type ReplayBatchError = ingest.ReplayBatchError
+
+// ExportOptions aliases export.Options for thin entry points.
+type ExportOptions = export.Options
 
 // ImportResult reports the outcome of staging, verifying, and committing an
 // import payload.
@@ -227,7 +231,8 @@ func (b *Builder) wireController(
 		WithTaxonomy(repo).
 		WithRules(repo).
 		WithIncome(repo).
-		WithReplayReader(repo)
+		WithReplayReader(repo).
+		WithExportReader(repo)
 	for _, observer := range auditObservers {
 		serviceBuilder = serviceBuilder.WithObserver(observer)
 	}
@@ -392,6 +397,25 @@ func (c *Controller) GetBatch(ctx context.Context, batchID string) (BatchDetail,
 // the live vault without mutating the live vault.
 func (c *Controller) ReplayVerify(ctx context.Context) (ReplayReport, error) {
 	return c.replayVerifyWith(ctx, c.openEphemeralVault, loadReplaySnapshot)
+}
+
+// ExportVaultBundle writes a lossless, versioned (export-v1) JSON bundle of
+// every canonical table (and optionally Layer 1 raw_artifacts) to w.
+func (c *Controller) ExportVaultBundle(
+	ctx context.Context,
+	opts ExportOptions,
+	w io.Writer,
+) error {
+	snap, err := c.ledger.ReadVaultSnapshot(ctx, opts.IncludeRawArtifacts)
+	if err != nil {
+		return fmt.Errorf("controller export vault snapshot: %w", err)
+	}
+
+	if encErr := export.EncodeBundleV1(w, snap, opts); encErr != nil {
+		return fmt.Errorf("controller encode export bundle: %w", encErr)
+	}
+
+	return nil
 }
 
 func (c *Controller) openEphemeralVault(ctx context.Context) (*Controller, error) {

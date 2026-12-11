@@ -19,6 +19,7 @@ type ServiceBuilder struct {
 	rules     RuleRepository
 	income    IncomeRepository
 	replay    ReplayArtifactReader
+	exporter  ExportSnapshotReader
 	observers []AuditObserver
 }
 
@@ -33,6 +34,7 @@ type Service struct {
 	rules     RuleRepository
 	income    IncomeRepository
 	replay    ReplayArtifactReader
+	exporter  ExportSnapshotReader
 	mu        sync.RWMutex
 	observers []AuditObserver
 }
@@ -48,6 +50,7 @@ func NewServiceBuilder() *ServiceBuilder {
 		rules:     nil,
 		income:    nil,
 		replay:    nil,
+		exporter:  nil,
 		observers: nil,
 	}
 }
@@ -108,6 +111,13 @@ func (b *ServiceBuilder) WithReplayReader(replay ReplayArtifactReader) *ServiceB
 	return b
 }
 
+// WithExportReader sets the ExportSnapshotReader used for lossless vault export.
+func (b *ServiceBuilder) WithExportReader(exporter ExportSnapshotReader) *ServiceBuilder {
+	b.exporter = exporter
+
+	return b
+}
+
 // WithObserver registers an AuditObserver to receive emitted audit events.
 func (b *ServiceBuilder) WithObserver(observer AuditObserver) *ServiceBuilder {
 	if observer != nil {
@@ -136,6 +146,7 @@ func (b *ServiceBuilder) Build() (*Service, error) {
 		rules:     resolveRepo(b.rules, b.writer),
 		income:    resolveRepo(b.income, b.writer),
 		replay:    resolveRepo(b.replay, b.reader),
+		exporter:  resolveRepo(b.exporter, b.reader),
 		mu:        sync.RWMutex{},
 		observers: slices.Clone(b.observers),
 	}, nil
@@ -991,4 +1002,18 @@ func (s *Service) ListCommittedBatchesWithArtifacts(
 	}
 
 	return items, nil
+}
+
+// ReadVaultSnapshot returns a complete, deterministically ordered read-only
+// snapshot of every canonical table (and optionally raw_artifacts).
+func (s *Service) ReadVaultSnapshot(
+	ctx context.Context,
+	includeRawArtifacts bool,
+) (VaultSnapshot, error) {
+	snap, err := s.exporter.ReadVaultSnapshot(ctx, includeRawArtifacts)
+	if err != nil {
+		return VaultSnapshot{}, fmt.Errorf("read vault snapshot: %w", err)
+	}
+
+	return snap, nil
 }
