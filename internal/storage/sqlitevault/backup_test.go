@@ -242,7 +242,7 @@ func TestRestoreToFreshTarget(t *testing.T) {
 	}
 }
 
-func TestRestoreOverExistingVaultSavesSafetyCopyAndCleansSidecars(t *testing.T) {
+func TestRestoreOverExistingVaultSavesSafetyCopy(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -257,12 +257,6 @@ func TestRestoreOverExistingVaultSavesSafetyCopyAndCleansSidecars(t *testing.T) 
 
 	liveTarget := filepath.Join(dir, "live.db")
 	seedTwoAccountVaultAndClose(t, liveTarget)
-
-	for _, suffix := range []string{"-wal", "-shm"} {
-		if err := os.WriteFile(liveTarget+suffix, []byte("stale"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
 
 	restoreRes, err := sqlitevault.Restore(t.Context(), backupPath, liveTarget, "")
 	if err != nil {
@@ -284,11 +278,50 @@ func TestRestoreOverExistingVaultSavesSafetyCopyAndCleansSidecars(t *testing.T) 
 	if count := countAccountsInFile(t, liveTarget); count != 1 {
 		t.Fatalf("restored live target account count = %d, want 1", count)
 	}
+}
 
-	for _, suffix := range []string{"-wal", "-shm"} {
-		if _, statErr := os.Stat(liveTarget + suffix); !errors.Is(statErr, os.ErrNotExist) {
-			t.Fatalf("stale sidecar %s still exists: %v", liveTarget+suffix, statErr)
-		}
+func TestRestoreRefusesTargetWithCommittedWAL(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	target := filepath.Join(dir, "live.db")
+	live := openTestFileVault(t, target)
+	backup := filepath.Join(dir, "backup.db")
+
+	if _, err := live.BackupTo(t.Context(), backup); err != nil {
+		t.Fatal(err)
+	}
+
+	seedAccountRow(t, live.DB(), "wal_account", "Committed in WAL")
+
+	wal, err := os.Stat(target + "-wal")
+	if err != nil || wal.Size() == 0 {
+		t.Fatalf("expected a populated WAL, got %v (%v)", wal, err)
+	}
+
+	if _, err = sqlitevault.Restore(
+		t.Context(),
+		backup,
+		target,
+		"",
+	); !errors.Is(
+		err,
+		sqlitevault.ErrInvalidConfig,
+	) {
+		t.Fatalf("restore over active vault: %v", err)
+	}
+
+	var count int
+
+	if err = live.DB().
+		QueryRowContext(t.Context(), "SELECT count(*) FROM accounts WHERE id = 'wal_account'").
+		Scan(&count); err != nil ||
+		count != 1 {
+		t.Fatalf("committed row after refused restore: count=%d, err=%v", count, err)
+	}
+
+	if _, err = os.Stat(target + "-wal"); err != nil {
+		t.Fatalf("WAL after refused restore: %v", err)
 	}
 }
 

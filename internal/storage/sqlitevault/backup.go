@@ -84,8 +84,9 @@ func (v *Vault) BackupTo(ctx context.Context, destPath string) (BackupResult, er
 }
 
 // Restore verifies backupPath as a healthy SQLite vault compatible with the
-// current binary, creates a timestamped safety copy of targetPath if it exists,
-// atomically replaces targetPath, and removes stale WAL/SHM sidecars.
+// current binary and atomically replaces an offline target after saving a
+// safety copy. Close all clients before restoring and keep the vault offline
+// until Restore returns.
 func Restore(
 	ctx context.Context,
 	backupPath, targetPath, preRestoreBackupDir string,
@@ -118,6 +119,12 @@ func restoreWithMigrations(
 		)
 	}
 
+	for _, path := range []string{src, dst} {
+		if err := requireOfflineRestoreFile(path); err != nil {
+			return RestoreResult{}, err
+		}
+	}
+
 	_, backupBytes, err := verifySQLiteBackupFile(ctx, src, migsFS, migsDir)
 	if err != nil {
 		return RestoreResult{}, fmt.Errorf("verify restore source: %w", err)
@@ -132,10 +139,6 @@ func restoreWithMigrations(
 	}
 
 	if err = replaceFileAtomically(backupBytes, dst); err != nil {
-		return RestoreResult{}, err
-	}
-
-	if err = removeStaleSidecars(dst); err != nil {
 		return RestoreResult{}, err
 	}
 
@@ -417,11 +420,14 @@ func writeAllAndClose(dst io.WriteCloser, data []byte) error {
 	return nil
 }
 
-func removeStaleSidecars(targetPath string) error {
-	for _, suffix := range []string{"-wal", "-shm"} {
-		sidecar := targetPath + suffix
-		if err := os.Remove(sidecar); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("remove stale sidecar %s: %w", sidecar, err)
+func requireOfflineRestoreFile(path string) error {
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		sidecar := path + suffix
+
+		_, err := os.Lstat(sidecar)
+		if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("restore requires an offline vault without sidecars (%s): %w",
+				sidecar, errors.Join(ErrInvalidConfig, err))
 		}
 	}
 

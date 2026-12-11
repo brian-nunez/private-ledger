@@ -38,13 +38,13 @@ GIVEN a backup file just produced by `Vault.BackupTo`
 WHEN `BackupTo` completes its post-backup verification
 THEN the returned `BackupResult` contains the backup path, SHA-256 hex digest of the written file, byte size, and current `schema_migrations` version
 
-GIVEN a verified backup file and a target vault path where a live vault already exists
+GIVEN a verified backup file and an existing target vault that is offline
 WHEN `sqlitevault.Restore(ctx, backupPath, targetPath, preRestoreBackupDir)` is called
 THEN a timestamped safety copy of the prior live vault is written to `preRestoreBackupDir` before `targetPath` is replaced
 
-GIVEN a verified backup file and a target vault path with stale `-wal` and `-shm` sidecar files
-WHEN `sqlitevault.Restore` replaces `targetPath`
-THEN the replaced vault opens cleanly with the restored rows and no stale `-wal` or `-shm` files from the prior database remain
+GIVEN a source backup or target vault with a SQLite WAL, shared-memory, or rollback-journal sidecar
+WHEN `sqlitevault.Restore` is called
+THEN restore returns an error and preserves the database and sidecar files
 
 GIVEN a `controller.Builder` configured with a file-backed `vaultPath` and no explicit `WithBackupDir`
 WHEN `Build(ctx)` opens the vault

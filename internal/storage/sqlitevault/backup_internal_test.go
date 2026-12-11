@@ -478,19 +478,6 @@ func TestRestorePropagationErrorBranches(t *testing.T) {
 
 	restorePermCleanup(t, roDir, dirPerms)
 
-	walDir := existingTarget + "-wal"
-	if err = os.MkdirAll(walDir, dirPerms); err != nil {
-		t.Fatal(err)
-	}
-
-	if err = os.WriteFile(filepath.Join(walDir, "lock"), []byte("1"), filePerms); err != nil {
-		t.Fatal(err)
-	}
-
-	if err = removeStaleSidecars(existingTarget); err == nil {
-		t.Fatal("expected removeStaleSidecars error on non-empty -wal dir")
-	}
-
 	if _, err = Restore(t.Context(), srcPath, existingTarget, roDir); err == nil {
 		t.Fatal("expected Restore error when safety copy fails")
 	}
@@ -499,12 +486,16 @@ func TestRestorePropagationErrorBranches(t *testing.T) {
 		t.Fatal("expected Restore error when replaceFileAtomically fails")
 	}
 
+	if err = os.MkdirAll(existingTarget+"-wal", dirPerms); err != nil {
+		t.Fatal(err)
+	}
+
 	if _, err = Restore(
 		t.Context(),
 		srcPath,
 		existingTarget,
 		filepath.Join(dir, "ok_bak"),
 	); err == nil {
-		t.Fatal("expected Restore error when removeStaleSidecars fails")
+		t.Fatal("expected Restore error when target has a sidecar")
 	}
 }
