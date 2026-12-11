@@ -94,3 +94,77 @@ func TestControllerExportVaultBundleDeterministicAndRawArtifacts(t *testing.T) {
 		t.Fatal("expected error on closed vault")
 	}
 }
+
+func TestControllerExportSliceKindsFormatsAndErrors(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	ctrl := openIncomeTestController(t)
+
+	if _, err := ctrl.Import(
+		ctx,
+		readGoldenFixture(t, "statement.json"),
+		"statement.json",
+	); err != nil {
+		t.Fatalf("Import statement: %v", err)
+	}
+
+	if _, err := ctrl.Import(
+		ctx,
+		readGoldenFixture(t, "pay_stubs.json"),
+		"pay_stubs.json",
+	); err != nil {
+		t.Fatalf("Import pay_stubs: %v", err)
+	}
+
+	kinds := []controller.SliceKind{
+		export.SliceKindTransactions,
+		export.SliceKindAccounts,
+		export.SliceKindPayStubs,
+		export.SliceKindStatements,
+		export.SliceKindBatches,
+		export.SliceKindAuditEvents,
+	}
+
+	for _, kind := range kinds {
+		var buf bytes.Buffer
+		if err := ctrl.ExportSlice(ctx, controller.SliceRequest{
+			Kind:   kind,
+			Format: export.SliceFormatCSV,
+		}, &buf); err != nil {
+			t.Fatalf("ExportSlice(%s): %v", kind, err)
+		}
+
+		if buf.Len() == 0 {
+			t.Fatalf("ExportSlice(%s) wrote 0 bytes", kind)
+		}
+	}
+
+	// Invalid request writes 0 bytes.
+	var badBuf bytes.Buffer
+	if err := ctrl.ExportSlice(ctx, controller.SliceRequest{
+		Kind:   controller.SliceKind("bad"),
+		Format: export.SliceFormatJSON,
+	}, &badBuf); !errors.Is(err, export.ErrInvalidSliceRequest) || badBuf.Len() != 0 {
+		t.Fatalf("bad slice err=%v bytes=%d", err, badBuf.Len())
+	}
+
+	// Writer error propagates wrapped.
+	ioErr := errors.New("slice io err")
+	if err := ctrl.ExportSlice(ctx, controller.SliceRequest{
+		Kind:   export.SliceKindAccounts,
+		Format: export.SliceFormatJSON,
+	}, failingExportWriter{err: ioErr}); !errors.Is(err, ioErr) {
+		t.Fatalf("expected ioErr, got %v", err)
+	}
+
+	// Closed vault returns error.
+	_ = ctrl.Close()
+
+	if err := ctrl.ExportSlice(ctx, controller.SliceRequest{
+		Kind:   export.SliceKindAccounts,
+		Format: export.SliceFormatJSON,
+	}, &badBuf); err == nil {
+		t.Fatal("expected error on closed vault")
+	}
+}

@@ -90,6 +90,15 @@ type ReplayBatchError = ingest.ReplayBatchError
 // ExportOptions aliases export.Options for thin entry points.
 type ExportOptions = export.Options
 
+// SliceKind aliases export.SliceKind for thin entry points.
+type SliceKind = export.SliceKind
+
+// SliceFormat aliases export.SliceFormat for thin entry points.
+type SliceFormat = export.SliceFormat
+
+// SliceRequest aliases export.SliceRequest for thin entry points.
+type SliceRequest = export.SliceRequest
+
 // ImportResult reports the outcome of staging, verifying, and committing an
 // import payload.
 type ImportResult struct {
@@ -418,6 +427,70 @@ func (c *Controller) ExportVaultBundle(
 	return nil
 }
 
+// ExportSlice validates req, queries the matching canonical slice, and encodes
+// it to w in json, ndjson, or csv format. Writes 0 bytes on validation error.
+func (c *Controller) ExportSlice(
+	ctx context.Context,
+	req SliceRequest,
+	w io.Writer,
+) error {
+	if err := export.ValidateSliceRequest(req); err != nil {
+		return fmt.Errorf("controller validate export slice: %w", err)
+	}
+
+	data, err := c.loadSliceData(ctx, req)
+	if err != nil {
+		return fmt.Errorf("controller load export slice: %w", err)
+	}
+
+	if encErr := export.EncodeSlice(w, req.Format, data); encErr != nil {
+		return fmt.Errorf("controller encode export slice: %w", encErr)
+	}
+
+	return nil
+}
+
+func (c *Controller) loadSliceData(
+	ctx context.Context,
+	req SliceRequest,
+) (export.SliceData, error) {
+	data := export.SliceData{
+		Kind:         req.Kind,
+		Transactions: nil,
+		Accounts:     nil,
+		PayStubs:     nil,
+		Statements:   nil,
+		Batches:      nil,
+		AuditEvents:  nil,
+	}
+
+	var err error
+
+	switch req.Kind {
+	case export.SliceKindTransactions:
+		data.Transactions, err = c.ledger.ListTransactions(ctx, req.Transactions)
+	case export.SliceKindAccounts:
+		data.Accounts, err = c.ledger.ListAccounts(ctx)
+	case export.SliceKindPayStubs:
+		data.PayStubs, err = c.ledger.ListPayStubsFiltered(ctx, req.PayStubs)
+	case export.SliceKindStatements:
+		var snap ledger.VaultSnapshot
+
+		snap, err = c.ledger.ReadVaultSnapshot(ctx, false)
+		data.Statements = snap.Statements
+	case export.SliceKindBatches:
+		data.Batches, err = c.ledger.ListBatches(ctx)
+	case export.SliceKindAuditEvents:
+		data.AuditEvents, err = c.ledger.ListAuditEvents(ctx, req.EntityType, req.EntityID)
+	}
+
+	if err != nil {
+		return export.SliceData{}, fmt.Errorf("load %s slice: %w", req.Kind, err)
+	}
+
+	return data, nil
+}
+
 func (c *Controller) openEphemeralVault(ctx context.Context) (*Controller, error) {
 	builder := NewBuilder().
 		WithVaultPath(":memory:").
@@ -530,7 +603,17 @@ func loadReplaySnapshot(
 	ctx context.Context,
 	svc *ledger.Service,
 ) (ingest.ReplaySnapshot, error) {
-	txs, err := svc.ListTransactions(ctx, ledger.TransactionFilter{AccountID: "", BatchID: ""})
+	txs, err := svc.ListTransactions(ctx, ledger.TransactionFilter{
+		AccountID:       "",
+		BatchID:         "",
+		DateFrom:        domain.Date{},
+		DateTo:          domain.Date{},
+		BucketID:        "",
+		FlowTypeID:      "",
+		MerchantGroupID: "",
+		OnlyOverridden:  false,
+		Search:          "",
+	})
 	if err != nil {
 		return ingest.ReplaySnapshot{}, fmt.Errorf("list transactions: %w", err)
 	}
@@ -633,11 +716,24 @@ func (c *Controller) ListBatches(ctx context.Context) ([]domain.ImportBatch, err
 
 // ListTransactions returns all canonical ledger transactions.
 func (c *Controller) ListTransactions(ctx context.Context) ([]domain.Transaction, error) {
-	filter := ledger.TransactionFilter{
-		AccountID: "",
-		BatchID:   "",
-	}
+	return c.ListTransactionsFiltered(ctx, ledger.TransactionFilter{
+		AccountID:       "",
+		BatchID:         "",
+		DateFrom:        domain.Date{},
+		DateTo:          domain.Date{},
+		BucketID:        "",
+		FlowTypeID:      "",
+		MerchantGroupID: "",
+		OnlyOverridden:  false,
+		Search:          "",
+	})
+}
 
+// ListTransactionsFiltered returns canonical ledger transactions matching filter.
+func (c *Controller) ListTransactionsFiltered(
+	ctx context.Context,
+	filter ledger.TransactionFilter,
+) ([]domain.Transaction, error) {
 	txs, err := c.ledger.ListTransactions(ctx, filter)
 	if err != nil {
 		return nil, fmt.Errorf("controller list transactions: %w", err)

@@ -11,8 +11,15 @@ import (
 
 // TransactionFilter narrows ListTransactions queries.
 type TransactionFilter struct {
-	AccountID string
-	BatchID   string
+	AccountID       string
+	BatchID         string
+	DateFrom        domain.Date
+	DateTo          domain.Date
+	BucketID        string
+	FlowTypeID      string
+	MerchantGroupID string
+	OnlyOverridden  bool
+	Search          string
 }
 
 // RuleApplyResult reports how many transactions were updated by categorization
