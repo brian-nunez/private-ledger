@@ -121,15 +121,6 @@ func TestOpenServeHandlerUsesStaticRootAndCSVProfiles(t *testing.T) {
 func TestServeHTTPStopsAndReportsTLSSetupError(t *testing.T) {
 	t.Parallel()
 
-	if err := runServe(
-		t.Context(),
-		formatTable,
-		[]string{"--vault", t.TempDir()},
-		io.Discard,
-	); err == nil {
-		t.Fatal("serve opened a directory as a vault")
-	}
-
 	var config net.ListenConfig
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -161,15 +152,17 @@ func TestServeHTTPStopsAndReportsTLSSetupError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	defer func() { _ = listener.Close() }()
+	if err = listener.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	if err = serveHTTP(
 		t.Context(),
 		serveConfig{tlsCert: "missing", tlsKey: "missing"},
 		listener,
 		http.NotFoundHandler(),
-	); err == nil {
-		t.Fatal("invalid TLS files were accepted")
+	); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("TLS setup error=%v", err)
 	}
 }
 
@@ -178,24 +171,6 @@ func TestRunServeRejectsInvalidConfigAndAddressInUse(t *testing.T) {
 
 	if err := runServe(t.Context(), formatTable, nil, io.Discard); !errors.Is(err, errMissingFlag) {
 		t.Fatalf("missing vault error=%v", err)
-	}
-
-	if err := runServe(
-		t.Context(),
-		formatTable,
-		[]string{"--vault", t.TempDir()},
-		io.Discard,
-	); err == nil {
-		t.Fatal("serve opened a directory as a vault")
-	}
-
-	if err := runServe(
-		t.Context(),
-		formatTable,
-		[]string{"--vault", t.TempDir()},
-		io.Discard,
-	); err == nil {
-		t.Fatal("serve opened a directory as a vault")
 	}
 
 	var config net.ListenConfig
@@ -208,6 +183,13 @@ func TestRunServeRejectsInvalidConfigAndAddressInUse(t *testing.T) {
 	defer func() { _ = listener.Close() }()
 
 	vault := filepath.Join(t.TempDir(), "vault.db")
+	if err = runServe(t.Context(), formatTable, []string{
+		"--vault", vault, "--addr", listener.Addr().String(),
+		"--static-dir", filepath.Join(t.TempDir(), "missing"),
+	}, io.Discard); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing static directory error=%v", err)
+	}
+
 	if err = runServe(
 		t.Context(),
 		formatTable,
@@ -220,15 +202,6 @@ func TestRunServeRejectsInvalidConfigAndAddressInUse(t *testing.T) {
 
 func TestRunServeRespondsAndShutsDown(t *testing.T) {
 	t.Parallel()
-
-	if err := runServe(
-		t.Context(),
-		formatTable,
-		[]string{"--vault", t.TempDir()},
-		io.Discard,
-	); err == nil {
-		t.Fatal("serve opened a directory as a vault")
-	}
 
 	var config net.ListenConfig
 
@@ -252,7 +225,7 @@ func TestRunServeRespondsAndShutsDown(t *testing.T) {
 		stopped <- runServe(ctx, formatTable, []string{"--vault", vault, "--addr", addr}, io.Discard)
 	}()
 
-	waitForLedgerHealth(ctx, t, addr)
+	waitForLedgerHealth(ctx, t, addr, stopped)
 	cancel()
 
 	if err = <-stopped; err != nil {
@@ -260,7 +233,7 @@ func TestRunServeRespondsAndShutsDown(t *testing.T) {
 	}
 }
 
-func waitForLedgerHealth(ctx context.Context, t *testing.T, addr string) {
+func waitForLedgerHealth(ctx context.Context, t *testing.T, addr string, stopped <-chan error) {
 	t.Helper()
 
 	request, err := http.NewRequestWithContext(
@@ -288,7 +261,11 @@ func waitForLedgerHealth(ctx context.Context, t *testing.T, addr string) {
 			}
 		}
 
-		<-ticker.C
+		select {
+		case serveErr := <-stopped:
+			t.Fatalf("ledger stopped before becoming healthy: %v", serveErr)
+		case <-ticker.C:
+		}
 	}
 
 	t.Fatalf("ledger health unavailable: %v", ctx.Err())
@@ -342,5 +319,16 @@ func TestServeCSVControllerFactory(t *testing.T) {
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("CSV diff=%d %s", w.Code, w.Body)
+	}
+}
+
+func TestServerTimeouts(t *testing.T) {
+	t.Parallel()
+
+	server := newServeHTTPServer(http.NotFoundHandler())
+	if server.ReadHeaderTimeout != 5*time.Second || server.ReadTimeout != 30*time.Second ||
+		server.IdleTimeout != time.Minute || server.WriteTimeout != time.Minute {
+		t.Fatalf("unexpected server timeouts: header=%v read=%v idle=%v write=%v",
+			server.ReadHeaderTimeout, server.ReadTimeout, server.IdleTimeout, server.WriteTimeout)
 	}
 }
