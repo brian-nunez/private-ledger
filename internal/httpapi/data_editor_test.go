@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -45,6 +46,17 @@ func TestEditorImportsExactBytesAndRequiresExplicitRollbackOverride(t *testing.T
 		t.Fatalf("transactions=%+v, %v", transactions, err)
 	}
 
+	requestHTTP(t, client, http.MethodPatch, base+"transactions/"+transactions[0].ID,
+		`{"field":"display_description","value":"Pinned","reason":"test"}`, http.StatusOK)
+
+	requestHTTP(
+		t,
+		client,
+		http.MethodDelete,
+		base+"transactions/"+transactions[0].ID+"/overrides/display_description",
+		"",
+		http.StatusOK,
+	)
 	requestHTTP(t, client, http.MethodPatch, base+"transactions/"+transactions[0].ID,
 		`{"field":"display_description","value":"Pinned","reason":"test"}`, http.StatusOK)
 
@@ -136,8 +148,80 @@ func TestEditorRejectedPaycheckEditLeavesPreviousAmounts(t *testing.T) {
 		http.StatusUnprocessableEntity,
 	)
 
+	requestHTTP(
+		t,
+		server.Client(),
+		http.MethodPatch,
+		target+"/amounts",
+		`{"gross":"bad"}`,
+		http.StatusBadRequest,
+	)
+
 	after, err := ctrl.GetPayStub(t.Context(), s.ID)
 	if err != nil || after.Net != s.Net || after.Gross != s.Gross {
 		t.Fatalf("invalid edit changed pay stub: %+v, %v", after, err)
 	}
+
+	requestHTTP(
+		t,
+		server.Client(),
+		http.MethodPatch,
+		target+"/amounts",
+		`{"gross":"100","pre_tax":"0","federal":"0","state":"0","social_security":"0","medicare":"0","net":"100"}`,
+		http.StatusOK,
+	)
+	requestHTTP(
+		t,
+		server.Client(),
+		http.MethodDelete,
+		target+"/overrides/gross_cents",
+		"",
+		http.StatusOK,
+	)
+}
+
+func TestEditorRateAndBaselineValidation(t *testing.T) {
+	t.Parallel()
+
+	s := httptest.NewServer(httpapi.New(testHTTPController(t), httpapi.Options{}))
+	t.Cleanup(s.Close)
+
+	base, client := s.URL+"/api/v1/", s.Client()
+	account := requestHTTP(
+		t,
+		client,
+		http.MethodPost,
+		base+"accounts",
+		`{"value":{"Institution":"Bank","Name":"Savings","AccountGroup":"cash","TaxBucket":"taxable","RateType":"apy"}}`,
+		http.StatusCreated,
+	)
+	id := dataID(t, account)
+
+	for _, tc := range []struct {
+		path, body string
+		status     int
+	}{
+		{"accounts/" + id + "/rates", `{"year":2026,"month":1,"rate":"bad","contribution":"1.25"}`, http.StatusBadRequest},
+		{"accounts/" + id + "/rates", `{"year":2026,"month":1,"rate":"4.1234","contribution":"bad"}`, http.StatusBadRequest},
+		{"accounts/" + id + "/rates", `{"year":2026,"month":1,"rate":"4.1234","contribution":"1.25"}`, http.StatusOK},
+		{"accounts/" + id + "/rates", `{"year":2026,"month":2,"rate":"4.2345","contribution":"2.34","fill_forward":true}`, http.StatusOK},
+		{"accounts/missing/rates", `{"year":2026,"month":1,"rate":"4.1234","contribution":"1.25"}`, http.StatusNotFound},
+		{"accounts/missing/rates", `{"year":2026,"month":1,"rate":"4.1234","contribution":"1.25","fill_forward":true}`, http.StatusNotFound},
+		{"income/baselines/decimal", `{"salary":"bad"}`, http.StatusBadRequest},
+		{"income/baselines/decimal", `{"salary":"100.00","bonus":"0","wage_cap":"0","pre_tax":"0"}`, http.StatusBadRequest},
+		{"income/baselines/decimal", editorBaseline(0), http.StatusBadRequest},
+		{"income/baselines/decimal", editorBaseline(12), http.StatusOK},
+	} {
+		requestHTTP(t, client, http.MethodPut, base+tc.path, tc.body, tc.status)
+	}
+
+	requestHTTP(t, client, http.MethodPost, base+"income/baselines/apply",
+		`{"year":2026,"reason":"refresh projected income"}`, http.StatusOK)
+}
+
+func editorBaseline(paychecks int) string {
+	return fmt.Sprintf(
+		`{"year":2026,"salary":"40000.01","bonus":"0","bonus_month":12,"paychecks":%d,"federal":"9.8765","state":"1","social_security":"6.2","wage_cap":"170000","medicare":"1.45","pre_tax":"0"}`,
+		paychecks,
+	)
 }
