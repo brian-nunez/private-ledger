@@ -309,6 +309,10 @@ func (s *Service) ListTransactions(
 	ctx context.Context,
 	filter TransactionFilter,
 ) ([]domain.Transaction, error) {
+	if err := ValidateTransactionFilter(filter); err != nil {
+		return nil, err
+	}
+
 	txs, err := s.reader.ListTransactions(ctx, filter)
 	if err != nil {
 		return nil, fmt.Errorf("list transactions: %w", err)

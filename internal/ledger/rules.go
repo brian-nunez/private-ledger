@@ -9,6 +9,21 @@ import (
 	"github.com/brian-nunez/private-ledger/internal/domain"
 )
 
+// ValidateTransactionFilter validates date-range invariants on a TransactionFilter.
+func ValidateTransactionFilter(filter TransactionFilter) error {
+	if !filter.DateFrom.IsZero() && !filter.DateTo.IsZero() &&
+		filter.DateFrom.After(filter.DateTo) {
+		return fmt.Errorf(
+			"date_from %s is after date_to %s: %w",
+			filter.DateFrom,
+			filter.DateTo,
+			domain.ErrInvalidDate,
+		)
+	}
+
+	return nil
+}
+
 // ValidateEditableField checks whether field is a supported post-import
 // editable transaction field.
 func ValidateEditableField(field string) error {

@@ -230,6 +230,10 @@ func (r *Repository) ListTransactions(
 	ctx context.Context,
 	filter ledger.TransactionFilter,
 ) ([]domain.Transaction, error) {
+	if err := ledger.ValidateTransactionFilter(filter); err != nil {
+		return nil, fmt.Errorf("validate transaction filter: %w", err)
+	}
+
 	db, err := r.db()
 	if err != nil {
 		return nil, err
@@ -385,20 +389,7 @@ func readRows[T any](
 }
 
 func buildListTransactionsQuery(filter ledger.TransactionFilter) (string, []any) {
-	var (
-		clauses []string
-		args    []any
-	)
-
-	if strings.TrimSpace(filter.AccountID) != "" {
-		clauses = append(clauses, "account_id = ?")
-		args = append(args, filter.AccountID)
-	}
-
-	if strings.TrimSpace(filter.BatchID) != "" {
-		clauses = append(clauses, "batch_id = ?")
-		args = append(args, filter.BatchID)
-	}
+	clauses, args := buildTransactionFilterClauses(filter)
 
 	base := `
 SELECT id, account_id, statement_id, batch_id, posted_date,
@@ -414,6 +405,58 @@ FROM transactions`
 	base += " ORDER BY posted_date DESC, id ASC"
 
 	return base, args
+}
+
+func buildTransactionFilterClauses(filter ledger.TransactionFilter) ([]string, []any) {
+	var (
+		clauses []string
+		args    []any
+	)
+
+	addEq := func(col, val string) {
+		if strings.TrimSpace(val) != "" {
+			clauses = append(clauses, col+" = ?")
+			args = append(args, val)
+		}
+	}
+
+	addEq("account_id", filter.AccountID)
+	addEq("batch_id", filter.BatchID)
+	addEq("bucket_id", filter.BucketID)
+	addEq("flow_type_id", filter.FlowTypeID)
+	addEq("merchant_group_id", filter.MerchantGroupID)
+
+	if !filter.DateFrom.IsZero() {
+		clauses = append(clauses, "posted_date >= ?")
+		args = append(args, filter.DateFrom.String())
+	}
+
+	if !filter.DateTo.IsZero() {
+		clauses = append(clauses, "posted_date <= ?")
+		args = append(args, filter.DateTo.String())
+	}
+
+	if filter.OnlyOverridden {
+		clauses = append(clauses, "overridden_fields_json != '[]' AND overridden_fields_json != ''")
+	}
+
+	if search := strings.TrimSpace(filter.Search); search != "" {
+		pattern := "%" + escapeLikeLiteral(strings.ToLower(search)) + "%"
+
+		clauses = append(
+			clauses,
+			`(LOWER(display_description) LIKE ? ESCAPE '\' OR LOWER(raw_description) LIKE ? ESCAPE '\')`,
+		)
+		args = append(args, pattern, pattern)
+	}
+
+	return clauses, args
+}
+
+func escapeLikeLiteral(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+	return r.Replace(s)
 }
 
 func buildListAuditEventsQuery(entityType, entityID string) (string, []any) {
