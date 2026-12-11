@@ -513,19 +513,29 @@ func TestRollbackAccountSnapshotRejectedWithoutMutation(t *testing.T) {
 		t.Fatalf("CommitAccountSnapshot: %v", err)
 	}
 
-	if _, err := repo.RollbackBatch(
-		ctx,
-		"batch-snap-rb",
-		true,
-	); !errors.Is(err, domain.ErrInvalidTransition) {
-		t.Fatalf("RollbackBatch snapshot err = %v, want ErrInvalidTransition", err)
+	ev, err := repo.RollbackBatch(ctx, "batch-snap-rb", false)
+	if err != nil {
+		t.Fatalf("RollbackBatch snapshot err = %v", err)
+	}
+
+	if ev.Source != domain.AuditSourceRollback {
+		t.Fatalf("rollback audit source = %q, want rollback", ev.Source)
 	}
 
 	gotBatch, err := repo.GetBatch(ctx, "batch-snap-rb")
-	if err != nil || gotBatch.State != domain.BatchStateCommitted {
+	if err != nil || gotBatch.State != domain.BatchStateRolledBack {
 		t.Fatalf(
-			"batch state after rejected rollback = %q (err=%v), want committed",
+			"batch state after snapshot rollback = %q (err=%v), want rolled_back",
 			gotBatch.State,
+			err,
+		)
+	}
+
+	accounts, err := repo.ListAccounts(ctx)
+	if err != nil || len(accounts) != 0 {
+		t.Fatalf(
+			"expected 0 accounts after created-account snapshot rollback, got %d (err=%v)",
+			len(accounts),
 			err,
 		)
 	}

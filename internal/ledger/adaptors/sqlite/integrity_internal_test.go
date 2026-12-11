@@ -30,6 +30,15 @@ func (c integrityErrConn) Close() error {
 	return nil
 }
 
+func (c integrityErrConn) Begin() (driver.Tx, error) {
+	return noopDriverTx{}, nil
+}
+
+type noopDriverTx struct{}
+
+func (noopDriverTx) Commit() error   { return nil }
+func (noopDriverTx) Rollback() error { return nil }
+
 func (c integrityErrConn) QueryContext(
 	context.Context,
 	string,
