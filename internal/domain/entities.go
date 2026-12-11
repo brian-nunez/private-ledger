@@ -18,6 +18,16 @@ type Account struct {
 	UpdatedAt      string
 }
 
+// AccountRateSchedule represents a per-month rate and contribution override
+// for an account.
+type AccountRateSchedule struct {
+	AccountID      string
+	Year           int
+	Month          int
+	Rate           MicroPct
+	MonthlyContrib Money
+}
+
 // Statement represents a periodic statement imported for an account.
 type Statement struct {
 	ID             string

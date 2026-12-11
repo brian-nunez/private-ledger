@@ -76,6 +76,70 @@ func (s *stubRepo) CheckIntegrity(_ context.Context) (ledger.VaultIntegrityRepor
 	return ledger.VaultIntegrityReport{Healthy: true}, s.err
 }
 
+func (s *stubRepo) GetAccount(_ context.Context, _ string) (domain.Account, error) {
+	return domain.Account{}, s.err
+}
+
+func (s *stubRepo) ListAccountRateSchedules(
+	_ context.Context,
+	_ string,
+	_ int,
+) ([]domain.AccountRateSchedule, error) {
+	return nil, s.err
+}
+
+func (s *stubRepo) CreateAccount(
+	_ context.Context,
+	acct domain.Account,
+	_ string,
+) (domain.Account, domain.AuditEvent, error) {
+	return acct, s.editEvent, s.err
+}
+
+func (s *stubRepo) EditAccountField(
+	_ context.Context,
+	_, _, _, _ string,
+) (domain.AuditEvent, error) {
+	return s.editEvent, s.err
+}
+
+func (s *stubRepo) SetAccountArchived(
+	_ context.Context,
+	_ string,
+	_ bool,
+	_ string,
+) (domain.AuditEvent, error) {
+	return s.editEvent, s.err
+}
+
+func (s *stubRepo) UpsertAccountRateSchedule(
+	_ context.Context,
+	_ domain.AccountRateSchedule,
+	_ string,
+) (domain.AuditEvent, error) {
+	return s.editEvent, s.err
+}
+
+func (s *stubRepo) FillForwardAccountRate(
+	_ context.Context,
+	_ string,
+	_, _ int,
+	_ domain.MicroPct,
+	_ domain.Money,
+	_ string,
+) ([]domain.AuditEvent, error) {
+	return s.ruleResult.Events, s.err
+}
+
+func (s *stubRepo) DeleteAccountRateSchedule(
+	_ context.Context,
+	_ string,
+	_, _ int,
+	_ string,
+) (domain.AuditEvent, error) {
+	return s.editEvent, s.err
+}
+
 func (s *stubRepo) EditTransactionField(
 	_ context.Context,
 	_, _, _, _ string,
@@ -326,6 +390,34 @@ func TestServiceBuilderAndObservers(t *testing.T) {
 		t.Fatalf("expected ErrInvalidField for unknown pay stub field, got %v", err)
 	}
 
+	validAcct := domain.Account{
+		Institution:  "Amex",
+		Name:         "HYSA",
+		MaskLast4:    "2270",
+		AccountGroup: domain.AccountGroupCash,
+		TaxBucket:    domain.TaxBucketTaxable,
+		RateType:     domain.RateTypeAPY,
+	}
+
+	_, err = svc.GetAccount(ctx, "acct-1")
+	assertNoErr("GetAccount", err)
+	_, _, err = svc.CreateAccount(ctx, validAcct, "new")
+	assertNoErr("CreateAccount", err)
+	_, err = svc.EditAccountField(ctx, "acct-1", ledger.AccountFieldName, "HYSA 2", "rename")
+	assertNoErr("EditAccountField", err)
+	_, err = svc.SetAccountArchived(ctx, "acct-1", true, "close")
+	assertNoErr("SetAccountArchived", err)
+	_, err = svc.ListAccountRateSchedules(ctx, "acct-1", 2026)
+	assertNoErr("ListAccountRateSchedules", err)
+	_, err = svc.UpsertAccountRateSchedule(ctx, domain.AccountRateSchedule{
+		AccountID: "acct-1", Year: 2026, Month: 1, Rate: 42500, MonthlyContrib: 50000,
+	}, "set rate")
+	assertNoErr("UpsertAccountRateSchedule", err)
+	_, err = svc.FillForwardAccountRate(ctx, "acct-1", 2026, 6, 40000, 50000, "fill")
+	assertNoErr("FillForwardAccountRate", err)
+	_, err = svc.DeleteAccountRateSchedule(ctx, "acct-1", 2026, 1, "del")
+	assertNoErr("DeleteAccountRateSchedule", err)
+
 	assertNoErr(
 		"SaveCategorizationRule",
 		svc.SaveCategorizationRule(ctx, domain.CategorizationRule{}),
@@ -344,6 +436,7 @@ func TestServiceErrorPathsAndEmptyEvents(t *testing.T) {
 	svc, err := ledger.NewServiceBuilder().
 		WithReader(errRepo).
 		WithWriter(errRepo).
+		WithAccounts(errRepo).
 		Build()
 	if err != nil {
 		t.Fatalf("Build failed: %v", err)
@@ -396,6 +489,98 @@ func TestServiceErrorPathsAndEmptyEvents(t *testing.T) {
 	_, err = svc.CheckIntegrity(ctx)
 	assertErr("CheckIntegrity", err)
 
+	validAcct := domain.Account{
+		Institution:  "Amex",
+		Name:         "HYSA",
+		MaskLast4:    "2270",
+		AccountGroup: domain.AccountGroupCash,
+		TaxBucket:    domain.TaxBucketTaxable,
+		RateType:     domain.RateTypeAPY,
+	}
+
+	_, err = svc.GetAccount(ctx, "acct-1")
+	assertErr("GetAccount", err)
+	_, _, err = svc.CreateAccount(ctx, validAcct, "new")
+	assertErr("CreateAccount", err)
+	_, err = svc.EditAccountField(ctx, "acct-1", ledger.AccountFieldName, "New", "rename")
+	assertErr("EditAccountField", err)
+	_, err = svc.SetAccountArchived(ctx, "acct-1", true, "close")
+	assertErr("SetAccountArchived", err)
+	_, err = svc.ListAccountRateSchedules(ctx, "acct-1", 2026)
+	assertErr("ListAccountRateSchedules", err)
+	_, err = svc.UpsertAccountRateSchedule(ctx, domain.AccountRateSchedule{
+		AccountID: "acct-1", Year: 2026, Month: 1,
+	}, "rate")
+	assertErr("UpsertAccountRateSchedule", err)
+	_, err = svc.FillForwardAccountRate(ctx, "acct-1", 2026, 6, 0, 0, "fill")
+	assertErr("FillForwardAccountRate", err)
+	_, err = svc.DeleteAccountRateSchedule(ctx, "acct-1", 2026, 1, "del")
+	assertErr("DeleteAccountRateSchedule", err)
+
+	// Pure validation failures on service account & rate-schedule helpers.
+	if _, _, err = svc.CreateAccount(
+		ctx,
+		domain.Account{},
+		"empty",
+	); !errors.Is(
+		err,
+		domain.ErrEmptyField,
+	) {
+		t.Fatalf("CreateAccount empty = %v, want ErrEmptyField", err)
+	}
+
+	if _, err = svc.EditAccountField(
+		ctx,
+		"acct-1",
+		"bad_field",
+		"x",
+		"r",
+	); !errors.Is(
+		err,
+		ledger.ErrInvalidField,
+	) {
+		t.Fatalf("EditAccountField bad = %v, want ErrInvalidField", err)
+	}
+
+	if _, err = svc.UpsertAccountRateSchedule(
+		ctx,
+		domain.AccountRateSchedule{Year: 2026, Month: 13},
+		"r",
+	); !errors.Is(
+		err,
+		domain.ErrInvalidDate,
+	) {
+		t.Fatalf("UpsertAccountRateSchedule bad month = %v, want ErrInvalidDate", err)
+	}
+
+	if _, err = svc.FillForwardAccountRate(
+		ctx,
+		"acct-1",
+		1899,
+		1,
+		0,
+		0,
+		"r",
+	); !errors.Is(
+		err,
+		domain.ErrInvalidDate,
+	) {
+		t.Fatalf("FillForwardAccountRate bad year = %v, want ErrInvalidDate", err)
+	}
+
+	if _, err = svc.DeleteAccountRateSchedule(
+		ctx,
+		"acct-1",
+		2026,
+		0,
+		"r",
+	); !errors.Is(
+		err,
+		domain.ErrInvalidDate,
+	) {
+		t.Fatalf("DeleteAccountRateSchedule bad month = %v, want ErrInvalidDate", err)
+	}
+
 	emptyRepo := &stubRepo{}
 	obs := &spyObserver{}
 
@@ -433,5 +618,27 @@ func TestServiceErrorPathsAndEmptyEvents(t *testing.T) {
 
 	if obs.count() != 0 {
 		t.Fatalf("expected 0 notifications for empty event IDs, got %d", obs.count())
+	}
+}
+
+func TestValidateAccountAndMaskRules(t *testing.T) {
+	t.Parallel()
+
+	for _, bad := range []domain.Account{
+		{Institution: "I", Name: "", AccountGroup: domain.AccountGroupCash, TaxBucket: domain.TaxBucketTaxable, RateType: domain.RateTypeAPY},
+		{Institution: "I", Name: "N", MaskLast4: "123", AccountGroup: domain.AccountGroupCash, TaxBucket: domain.TaxBucketTaxable, RateType: domain.RateTypeAPY},
+		{Institution: "I", Name: "N", MaskLast4: "12a4", AccountGroup: domain.AccountGroupCash, TaxBucket: domain.TaxBucketTaxable, RateType: domain.RateTypeAPY},
+		{Institution: "I", Name: "N", AccountGroup: "bad", TaxBucket: domain.TaxBucketTaxable, RateType: domain.RateTypeAPY},
+		{Institution: "I", Name: "N", AccountGroup: domain.AccountGroupCash, TaxBucket: "bad", RateType: domain.RateTypeAPY},
+		{Institution: "I", Name: "N", AccountGroup: domain.AccountGroupCash, TaxBucket: domain.TaxBucketTaxable, RateType: "bad"},
+		{Institution: "I", Name: "N", AccountGroup: domain.AccountGroupCash, TaxBucket: domain.TaxBucketTaxable, RateType: domain.RateTypeAPY, Fee: -1},
+	} {
+		if err := ledger.ValidateAccount(bad); err == nil {
+			t.Errorf("ValidateAccount(%+v) = nil, want error", bad)
+		}
+	}
+
+	if err := ledger.ValidateMaskLast4(""); err != nil {
+		t.Errorf("ValidateMaskLast4(\"\") = %v, want nil", err)
 	}
 }

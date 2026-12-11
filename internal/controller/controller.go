@@ -179,7 +179,8 @@ func (b *Builder) wireController(
 
 	serviceBuilder := ledger.NewServiceBuilder().
 		WithReader(repo).
-		WithWriter(repo)
+		WithWriter(repo).
+		WithAccounts(repo)
 	for _, observer := range auditObservers {
 		serviceBuilder = serviceBuilder.WithObserver(observer)
 	}
@@ -391,6 +392,139 @@ func (c *Controller) VerifyVaultIntegrity(ctx context.Context) (VaultIntegrityRe
 	}
 
 	return report, nil
+}
+
+// ListAccounts returns all accounts in the canonical ledger.
+func (c *Controller) ListAccounts(ctx context.Context) ([]domain.Account, error) {
+	accounts, err := c.ledger.ListAccounts(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("controller list accounts: %w", err)
+	}
+
+	return accounts, nil
+}
+
+// GetAccount returns a single account by ID.
+func (c *Controller) GetAccount(ctx context.Context, id string) (domain.Account, error) {
+	acct, err := c.ledger.GetAccount(ctx, id)
+	if err != nil {
+		return domain.Account{}, fmt.Errorf("controller get account: %w", err)
+	}
+
+	return acct, nil
+}
+
+// CreateAccount validates and creates an account with audit logging.
+func (c *Controller) CreateAccount(
+	ctx context.Context,
+	acct domain.Account,
+	reason string,
+) (domain.Account, domain.AuditEvent, error) {
+	created, event, err := c.ledger.CreateAccount(ctx, acct, reason)
+	if err != nil {
+		return domain.Account{}, domain.AuditEvent{}, fmt.Errorf(
+			"controller create account: %w",
+			err,
+		)
+	}
+
+	return created, event, nil
+}
+
+// EditAccountField updates one editable field on an account with audit logging.
+func (c *Controller) EditAccountField(
+	ctx context.Context,
+	accountID, field, newValue, reason string,
+) (domain.AuditEvent, error) {
+	event, err := c.ledger.EditAccountField(ctx, accountID, field, newValue, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf("controller edit account: %w", err)
+	}
+
+	return event, nil
+}
+
+// SetAccountArchived updates an account's archived status with audit logging.
+func (c *Controller) SetAccountArchived(
+	ctx context.Context,
+	accountID string,
+	archived bool,
+	reason string,
+) (domain.AuditEvent, error) {
+	event, err := c.ledger.SetAccountArchived(ctx, accountID, archived, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf("controller set account archived: %w", err)
+	}
+
+	return event, nil
+}
+
+// ListAccountRateSchedules returns monthly rate schedule overrides for accountID.
+func (c *Controller) ListAccountRateSchedules(
+	ctx context.Context,
+	accountID string,
+	year int,
+) ([]domain.AccountRateSchedule, error) {
+	schedules, err := c.ledger.ListAccountRateSchedules(ctx, accountID, year)
+	if err != nil {
+		return nil, fmt.Errorf("controller list account rate schedules: %w", err)
+	}
+
+	return schedules, nil
+}
+
+// UpsertAccountRateSchedule creates or updates one monthly rate override.
+func (c *Controller) UpsertAccountRateSchedule(
+	ctx context.Context,
+	sched domain.AccountRateSchedule,
+	reason string,
+) (domain.AuditEvent, error) {
+	event, err := c.ledger.UpsertAccountRateSchedule(ctx, sched, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf("controller upsert account rate schedule: %w", err)
+	}
+
+	return event, nil
+}
+
+// FillForwardAccountRate atomically populates months fromMonth..12 for an account.
+func (c *Controller) FillForwardAccountRate(
+	ctx context.Context,
+	accountID string,
+	year, fromMonth int,
+	rate domain.MicroPct,
+	monthlyContrib domain.Money,
+	reason string,
+) ([]domain.AuditEvent, error) {
+	events, err := c.ledger.FillForwardAccountRate(
+		ctx,
+		accountID,
+		year,
+		fromMonth,
+		rate,
+		monthlyContrib,
+		reason,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("controller fill forward account rate: %w", err)
+	}
+
+	return events, nil
+}
+
+// DeleteAccountRateSchedule removes a monthly rate override.
+func (c *Controller) DeleteAccountRateSchedule(
+	ctx context.Context,
+	accountID string,
+	year, month int,
+	reason string,
+) (domain.AuditEvent, error) {
+	event, err := c.ledger.DeleteAccountRateSchedule(ctx, accountID, year, month, reason)
+	if err != nil {
+		return domain.AuditEvent{}, fmt.Errorf("controller delete account rate schedule: %w", err)
+	}
+
+	return event, nil
 }
 
 func (c *Controller) notifyAuditEvents(events ...domain.AuditEvent) {
