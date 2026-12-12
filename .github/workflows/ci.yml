@@ -101,3 +101,58 @@ jobs:
             echo "${status}" >&2
             exit 1
           fi
+
+  web-and-container:
+    name: Web build and container persistence
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      COMPOSE_PROJECT_NAME: ledger-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      LEDGER_PORT: "18422"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: web/go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.14.0"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Test and build the browser interface
+        working-directory: web
+        run: |
+          npm ci
+          npm test
+          npm run build
+          go test ./...
+
+      - name: Verify the packaged UI and persisted vault
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker compose up --build --detach --wait --wait-timeout 60
+          url="http://127.0.0.1:${LEDGER_PORT}"
+          test "$(docker compose port ledger 8420)" = "127.0.0.1:${LEDGER_PORT}"
+          curl -fsS "$url/" | grep -F '<title>PrivateLedger</title>'
+          for asset in app.css app.js; do
+            curl -fsS "$url/$asset" -o "$RUNNER_TEMP/$asset"
+            test -s "$RUNNER_TEMP/$asset"
+          done
+          api="$url/api/v1"
+          fixture=internal/ingest/adaptors/jsonv1/testdata/v1/statement.json
+          jq -n --rawfile data "$fixture" '{filename:"statement.json",contents:$data}' |
+            curl -fsS --json @- "$api/import" | jq -e '.data.RecordsApplied == 2'
+          curl -fsS "$api/transactions" > "$RUNNER_TEMP/before.json"
+          jq -e '.data | length == 2' "$RUNNER_TEMP/before.json"
+          docker compose up --force-recreate --detach --wait --wait-timeout 60
+          curl -fsS "$api/transactions" | cmp - "$RUNNER_TEMP/before.json"
+          curl -fsS "$api/vault/integrity" | jq -e '.data.Healthy == true and .data.Errors == []'
+
+      - name: Remove the isolated test stack
+        if: always()
+        run: docker compose down --volumes
