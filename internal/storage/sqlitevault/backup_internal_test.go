@@ -491,6 +491,18 @@ func TestRestorePropagationErrorBranches(t *testing.T) {
 		t.Fatal("expected Restore error when safety copy fails")
 	}
 
+	if err = os.Chmod(roDir, dirPerms); err != nil {
+		t.Fatal(err)
+	}
+
+	if err = os.WriteFile(filepath.Join(roDir, "new.db.lock"), nil, filePerms); err != nil {
+		t.Fatal(err)
+	}
+
+	if err = os.Chmod(roDir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+
 	if _, err = Restore(t.Context(), srcPath, filepath.Join(roDir, "new.db"), ""); err == nil {
 		t.Fatal("expected Restore error when replaceFileAtomically fails")
 	}
@@ -557,7 +569,10 @@ func TestBackupPreservesDestinationCreatedDuringVacuum(t *testing.T) {
 		t.Fatalf("competing file changed: %q, %v", got, readErr)
 	}
 
-	if entries, readErr := os.ReadDir(dir); readErr != nil || len(entries) != 2 {
+	if entries, readErr := filepath.Glob(
+		filepath.Join(dir, ".ledger-backup-*"),
+	); readErr != nil ||
+		len(entries) != 0 {
 		t.Fatalf("unexpected backup residue: %v, %v", entries, readErr)
 	}
 

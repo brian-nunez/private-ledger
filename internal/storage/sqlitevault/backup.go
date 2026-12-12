@@ -129,6 +129,28 @@ func restoreWithMigrations(
 		)
 	}
 
+	sourceLock, err := acquireVaultLock(src, true)
+	if err != nil {
+		return RestoreResult{}, err
+	}
+	defer releaseVaultLock(sourceLock)
+
+	if err = os.MkdirAll(filepath.Dir(dst), dirPerms); err != nil {
+		return RestoreResult{}, fmt.Errorf("create restore directory: %w", err)
+	}
+
+	targetLock, err := acquireVaultLock(dst, true)
+	if err != nil {
+		return RestoreResult{}, err
+	}
+	defer releaseVaultLock(targetLock)
+
+	return restoreLocked(ctx, src, dst, preRestoreBackupDir, migsFS, migsDir)
+}
+
+func restoreLocked(
+	ctx context.Context, src, dst, preRestoreBackupDir string, migsFS fs.FS, migsDir string,
+) (RestoreResult, error) {
 	for _, path := range []string{src, dst} {
 		if err := requireOfflineRestoreFile(path); err != nil {
 			return RestoreResult{}, err
