@@ -261,6 +261,7 @@ func TestReplaySingleBatchVerifyAndCommitFailures(t *testing.T) {
 			SourceFormat:     jsonv1.FormatName,
 			OriginalFilename: "bad.json",
 			RawBytes:         badStmt,
+			SHA256:           domain.SHA256Hex(badStmt),
 		},
 	}); repErr == nil {
 		t.Fatal("expected verify error on replaySingleBatch")
@@ -307,6 +308,7 @@ func TestReplaySingleBatchVerifyAndCommitFailures(t *testing.T) {
 			SourceFormat:     jsonv1.FormatName,
 			OriginalFilename: "s.json",
 			RawBytes:         validSnap,
+			SHA256:           domain.SHA256Hex(validSnap),
 		},
 	}); repErr == nil {
 		t.Fatal("expected error on closed ephemeral controller")
@@ -352,6 +354,7 @@ func TestReplaySingleBatchVerifyAndCommitFailures(t *testing.T) {
 			SourceFormat:     jsonv1.FormatName,
 			OriginalFilename: "s.json",
 			RawBytes:         validSnap,
+			SHA256:           domain.SHA256Hex(validSnap),
 		},
 	}); !errors.Is(repErr, boom) {
 		t.Fatalf("expected commit boom error, got %v", repErr)

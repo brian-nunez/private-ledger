@@ -423,7 +423,7 @@ func (r *Repository) rollbackBatchTx(
 	batchID string,
 	force bool,
 ) (domain.AuditEvent, error) {
-	state, err := queryBatchStateTx(ctx, tx, batchID)
+	state, _, err := queryBatchStateTx(ctx, tx, batchID)
 	if err != nil {
 		return domain.AuditEvent{}, err
 	}
@@ -977,7 +977,7 @@ func existsByFingerprintTx(
 }
 
 func ensureBatchVerifiedTx(ctx context.Context, tx *sql.Tx, batchID string) error {
-	state, err := queryBatchStateTx(ctx, tx, batchID)
+	state, duplicate, err := queryBatchStateTx(ctx, tx, batchID)
 	if err != nil {
 		return err
 	}
@@ -989,6 +989,10 @@ func ensureBatchVerifiedTx(ctx context.Context, tx *sql.Tx, batchID string) erro
 			state,
 			domain.ErrInvalidTransition,
 		)
+	}
+
+	if duplicate {
+		return fmt.Errorf("batch %q: %w", batchID, domain.ErrDuplicateArtifact)
 	}
 
 	return nil
@@ -1030,23 +1034,30 @@ func queryBatchStateTx(
 	ctx context.Context,
 	tx *sql.Tx,
 	batchID string,
-) (domain.BatchStateName, error) {
-	var stateRaw string
+) (domain.BatchStateName, bool, error) {
+	var (
+		stateRaw  string
+		duplicate bool
+	)
 
 	err := tx.QueryRowContext(
 		ctx,
-		`SELECT state FROM import_batches WHERE id = ?`,
+		`SELECT current_batch.state, EXISTS (
+  SELECT 1 FROM import_batches prior
+  WHERE prior.artifact_sha256 = current_batch.artifact_sha256
+    AND prior.state = 'committed' AND prior.id <> current_batch.id
+) FROM import_batches current_batch WHERE current_batch.id = ?`,
 		batchID,
-	).Scan(&stateRaw)
+	).Scan(&stateRaw, &duplicate)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", fmt.Errorf("batch %q: %w", batchID, domain.ErrNotFound)
+		return "", false, fmt.Errorf("batch %q: %w", batchID, domain.ErrNotFound)
 	}
 
 	if err != nil {
-		return "", fmt.Errorf("query batch state: %w", err)
+		return "", false, fmt.Errorf("query batch state: %w", err)
 	}
 
-	return domain.BatchStateName(stateRaw), nil
+	return domain.BatchStateName(stateRaw), duplicate, nil
 }
 
 func ensureNoBatchOverridesTx(ctx context.Context, tx *sql.Tx, batchID string) error {

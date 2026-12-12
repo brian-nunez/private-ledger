@@ -400,8 +400,16 @@ func TestPipelineCommitConversionAndErrorPaths(t *testing.T) {
 
 	for _, tc := range cases {
 		store := &fakeBatchStore{
-			loadedBatch:    domain.ImportBatch{ID: "b1", State: domain.BatchStateVerified},
-			loadedArtifact: domain.RawArtifact{SourceFormat: "fake", OriginalFilename: "s.json"},
+			loadedBatch: domain.ImportBatch{
+				ID:             "b1",
+				State:          domain.BatchStateVerified,
+				ArtifactSHA256: domain.SHA256Hex(nil),
+			},
+			loadedArtifact: domain.RawArtifact{
+				SHA256:           domain.SHA256Hex(nil),
+				SourceFormat:     "fake",
+				OriginalFilename: "s.json",
+			},
 		}
 		payload := validStatementPayload(t, tc.opening, tc.closing, tc.apy)
 
@@ -462,12 +470,30 @@ func TestPipelineCommitConversionAndErrorPaths(t *testing.T) {
 
 	verifiedStore := func() *fakeBatchStore {
 		return &fakeBatchStore{
-			loadedBatch:    domain.ImportBatch{ID: "b1", State: domain.BatchStateVerified},
-			loadedArtifact: domain.RawArtifact{SourceFormat: "fake", OriginalFilename: "s.json"},
+			loadedBatch: domain.ImportBatch{
+				ID:             "b1",
+				State:          domain.BatchStateVerified,
+				ArtifactSHA256: domain.SHA256Hex(nil),
+			},
+			loadedArtifact: domain.RawArtifact{
+				SHA256:           domain.SHA256Hex(nil),
+				SourceFormat:     "fake",
+				OriginalFilename: "s.json",
+			},
 		}
 	}
 
 	stmtPayload := validStatementPayload(t, nil, nil, nil)
+	mismatched := verifiedStore()
+	mismatched.loadedBatch.ArtifactSHA256 = domain.SHA256Hex([]byte("other artifact"))
+	assertCommitErr(
+		"wrong artifact",
+		&fakeDecoder{format: "fake", payload: stmtPayload},
+		mismatched,
+		&fakeReader{},
+		domain.ErrVerificationFailed,
+	)
+
 	assertCommitErr(
 		"get batch error",
 		&fakeDecoder{format: "fake", payload: stmtPayload},
@@ -704,6 +730,17 @@ func TestPipelineStageAndReplayCSVProfile(t *testing.T) {
 	if err != nil || replayed.Report.HasErrors() {
 		t.Fatalf("replay result = %v, %v", replayed, err)
 	}
+
+	artifact.RawBytes = []byte("Date,Desc,Amt\n2026-11-01,Payment,900.00\n")
+	if _, err = pipeline.StageArtifact(
+		ctx,
+		artifact,
+	); !errors.Is(
+		err,
+		domain.ErrVerificationFailed,
+	) {
+		t.Fatalf("replay accepted altered CSV: %v", err)
+	}
 }
 
 func TestPipelineReplayRejectsMissingMappingAndInvalidCSV(t *testing.T) {
@@ -715,7 +752,7 @@ func TestPipelineReplayRejectsMissingMappingAndInvalidCSV(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	artifact := domain.RawArtifact{SourceFormat: "csv"}
+	artifact := domain.RawArtifact{SourceFormat: "csv", SHA256: domain.SHA256Hex(nil)}
 	if _, err = pipeline.StageArtifact(
 		t.Context(),
 		artifact,

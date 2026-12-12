@@ -963,3 +963,29 @@ func TestStageBatchRejectsDifferentProfileForSameArtifact(t *testing.T) {
 		t.Fatalf("original mapping changed: %q (%v)", stored.ProfileJSON, err)
 	}
 }
+
+func TestVerifiedDuplicateCannotCommitAfterAnotherBatchWins(t *testing.T) {
+	t.Parallel()
+
+	repo, _ := openWriteRepo(t)
+	stageAndVerifyBatchHelper(t, repo, "first", "shared")
+	stageAndVerifyBatchHelper(t, repo, "second", "shared")
+
+	if _, err := repo.CommitAccountSnapshot(t.Context(), "first", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := repo.CommitAccountSnapshot(
+		t.Context(),
+		"second",
+		nil,
+	); !errors.Is(
+		err,
+		domain.ErrDuplicateArtifact,
+	) {
+		t.Fatalf("duplicate commit: %v", err)
+	}
+
+	requireBatchState(t, repo, "first", domain.BatchStateCommitted)
+	requireBatchState(t, repo, "second", domain.BatchStateVerified)
+}
