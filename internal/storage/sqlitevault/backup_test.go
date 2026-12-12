@@ -475,3 +475,28 @@ func TestRestoreRejectsFKViolationAndSchemaAheadBackups(t *testing.T) {
 
 	assertFileBytesUnchanged(t, targetPath, origBytes)
 }
+
+func TestBackupRejectsDanglingDestination(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	v := openTestFileVault(t, filepath.Join(dir, "live.db"))
+	dest := filepath.Join(dir, "link.db")
+	target := filepath.Join(dir, "missing.db")
+
+	if err := os.Symlink(target, dest); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := v.BackupTo(t.Context(), dest); !errors.Is(err, sqlitevault.ErrDestinationExists) {
+		t.Fatalf("backup error = %v, want ErrDestinationExists", err)
+	}
+
+	if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("symlink target was created: %v", err)
+	}
+
+	if got, err := os.Readlink(dest); err != nil || got != target {
+		t.Fatalf("destination changed: %q, %v", got, err)
+	}
+}
