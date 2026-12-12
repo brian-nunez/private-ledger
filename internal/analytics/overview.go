@@ -34,7 +34,7 @@ func BuildOverview(
 		return Overview{}, err
 	}
 
-	portfolio, err := CurrentPortfolio(snap.Accounts, spending)
+	portfolio, err := portfolioForSpending(snap.Accounts, spending)
 	if err != nil {
 		return Overview{}, err
 	}
@@ -64,7 +64,7 @@ func BuildOverview(
 func averageSpending(
 	transactions []domain.Transaction,
 	behavior map[string]domain.FlowBehavior,
-) (domain.Money, error) {
+) (*big.Rat, error) {
 	var latest domain.Date
 	for _, tx := range transactions {
 		if tx.PostedDate.After(latest) {
@@ -82,13 +82,13 @@ func averageSpending(
 		}
 	}
 
-	total.Quo(total, big.NewInt(spendingWindowMonths))
+	average := new(big.Rat).SetFrac(total, big.NewInt(spendingWindowMonths))
 
-	if !total.IsInt64() {
-		return 0, fmt.Errorf("monthly spending exceeds integer range: %w", domain.ErrInvalidMoney)
+	if !new(big.Int).Quo(average.Num(), average.Denom()).IsInt64() {
+		return nil, fmt.Errorf("monthly spending exceeds integer range: %w", domain.ErrInvalidMoney)
 	}
 
-	return domain.Money(total.Int64()), nil
+	return average, nil
 }
 
 func investmentPeriods(
