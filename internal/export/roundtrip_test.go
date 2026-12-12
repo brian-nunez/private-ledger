@@ -79,12 +79,14 @@ func seedFullVault(t *testing.T, repo *sqlite.Repository) {
 		t.Fatalf("UpsertAccountRateSchedule: %v", err)
 	}
 
+	csvBytes := []byte("Date,Desc,Amount\n2026-11-01,Payroll,1000.00\n")
+
 	if err = repo.StageBatch(ctx, domain.RawArtifact{
-		SHA256:           "sha-rt-1",
+		SHA256:           domain.SHA256Hex(csvBytes),
 		SourceFormat:     "csv",
 		SchemaVersion:    1,
 		OriginalFilename: "stmt.csv",
-		RawBytes:         []byte("Date,Desc,Amount\n2026-11-01,Payroll,1000.00\n"),
+		RawBytes:         csvBytes,
 		ProfileJSON:      `{"account":{"institution":"Bank","name":"Checking","account_group":"cash","tax_bucket":"taxable"},"date_layout":"YYYY-MM-DD","columns":{"date":"Date","description":"Desc","amount":"Amount"}}`,
 		CreatedAt:        "2026-11-30T00:00:00Z",
 	}, domain.ImportBatch{
@@ -92,7 +94,7 @@ func seedFullVault(t *testing.T, repo *sqlite.Repository) {
 		State:          domain.BatchStateVerified,
 		SourceFormat:   "csv",
 		SchemaVersion:  1,
-		ArtifactSHA256: "sha-rt-1",
+		ArtifactSHA256: domain.SHA256Hex(csvBytes),
 		SummaryJSON:    `{}`,
 		CreatedAt:      "2026-11-30T00:00:00Z",
 	}); err != nil {
@@ -145,19 +147,21 @@ func seedFullVault(t *testing.T, repo *sqlite.Repository) {
 		t.Fatalf("EditTransactionField: %v", err)
 	}
 
+	stubBytes := []byte(`{"stubs":[]}`)
+
 	if err = repo.StageBatch(ctx, domain.RawArtifact{
-		SHA256:           "sha-rt-2",
+		SHA256:           domain.SHA256Hex(stubBytes),
 		SourceFormat:     "json_v1",
 		SchemaVersion:    1,
 		OriginalFilename: "stubs.json",
-		RawBytes:         []byte(`{"stubs":[]}`),
+		RawBytes:         stubBytes,
 		CreatedAt:        "2026-11-30T00:00:00Z",
 	}, domain.ImportBatch{
 		ID:             "b-rt-2",
 		State:          domain.BatchStateVerified,
 		SourceFormat:   "json_v1",
 		SchemaVersion:  1,
-		ArtifactSHA256: "sha-rt-2",
+		ArtifactSHA256: domain.SHA256Hex(stubBytes),
 		SummaryJSON:    `{}`,
 		CreatedAt:      "2026-11-30T00:00:00Z",
 	}); err != nil {
@@ -224,11 +228,16 @@ func loadSnapshotIntoFreshVault(t *testing.T, db *sql.DB, snap ledger.VaultSnaps
 	loadTaxonomy(t, db, snap)
 	loadRawAndBatches(t, db, snap)
 	loadAccountsAndStatements(t, db, snap)
+	loadHistory(t, db, snap.AccountSnapshotChanges)
 	loadIncomeAndAudits(t, db, snap)
 }
 
 func mustMarshalStrings(t *testing.T, s []string) string {
 	t.Helper()
+
+	if s == nil {
+		return "[]"
+	}
 
 	raw, err := json.Marshal(s)
 	if err != nil {
@@ -529,8 +538,9 @@ func TestExportBundleFullSQLiteRoundTrip(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	_, srcRepo := openExportTestVault(t)
+	srcVault, srcRepo := openExportTestVault(t)
 	seedFullVault(t, srcRepo)
+	seedOverrides(t, srcRepo)
 
 	origSnap, err := srcRepo.ReadVaultSnapshot(ctx, true)
 	if err != nil {
@@ -552,6 +562,7 @@ func TestExportBundleFullSQLiteRoundTrip(t *testing.T) {
 
 	dstVault, dstRepo := openExportTestVault(t)
 	loadSnapshotIntoFreshVault(t, dstVault.DB(), decodedSnap)
+	compareStoredRecords(t, srcVault.DB(), dstVault.DB())
 
 	restoredSnap, err := dstRepo.ReadVaultSnapshot(ctx, true)
 	if err != nil {

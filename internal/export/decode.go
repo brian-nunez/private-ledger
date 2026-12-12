@@ -74,21 +74,22 @@ func bundleV1ToSnapshot(b BundleV1) (ledger.VaultSnapshot, error) {
 	p := &parseAcc{err: nil}
 
 	snap := ledger.VaultSnapshot{
-		Accounts:             accountsFromDTO(b.Accounts, p),
-		ContributionCaps:     contributionCapsFromDTO(b.ContributionCaps, p),
-		AccountRateSchedules: rateSchedulesFromDTO(b.AccountRateSchedules, p),
-		Statements:           statementsFromDTO(b.Statements, p),
-		Transactions:         transactionsFromDTO(b.Transactions, p),
-		PayStubs:             payStubsFromDTO(b.PayStubs, p),
-		IncomeBaselines:      incomeBaselinesFromDTO(b.IncomeBaselines, p),
-		MonthlyIncomePeriods: monthlyIncomeFromDTO(b.MonthlyIncomePeriods, p),
-		FlowTypes:            flowTypesFromDTO(b.FlowTypes, p),
-		Buckets:              bucketsFromDTO(b.Buckets),
-		MerchantGroups:       merchantGroupsFromDTO(b.MerchantGroups),
-		CategorizationRules:  rulesFromDTO(b.CategorizationRules, p),
-		ImportBatches:        batchesFromDTO(b.ImportBatches, p),
-		AuditEvents:          auditEventsFromDTO(b.AuditEvents, p),
-		RawArtifacts:         rawArtifactsFromDTO(b.RawArtifacts),
+		AccountSnapshotChanges: nil,
+		Accounts:               accountsFromDTO(b.Accounts, p),
+		ContributionCaps:       contributionCapsFromDTO(b.ContributionCaps, p),
+		AccountRateSchedules:   rateSchedulesFromDTO(b.AccountRateSchedules, p),
+		Statements:             statementsFromDTO(b.Statements, p),
+		Transactions:           transactionsFromDTO(b.Transactions, p),
+		PayStubs:               payStubsFromDTO(b.PayStubs, p),
+		IncomeBaselines:        incomeBaselinesFromDTO(b.IncomeBaselines, p),
+		MonthlyIncomePeriods:   monthlyIncomeFromDTO(b.MonthlyIncomePeriods, p),
+		FlowTypes:              flowTypesFromDTO(b.FlowTypes, p),
+		Buckets:                bucketsFromDTO(b.Buckets),
+		MerchantGroups:         merchantGroupsFromDTO(b.MerchantGroups),
+		CategorizationRules:    rulesFromDTO(b.CategorizationRules, p),
+		ImportBatches:          batchesFromDTO(b.ImportBatches, p),
+		AuditEvents:            auditEventsFromDTO(b.AuditEvents, p),
+		RawArtifacts:           rawArtifactsFromDTO(b.RawArtifacts),
 	}
 
 	if p.err != nil {
