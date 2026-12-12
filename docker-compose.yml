@@ -1,0 +1,22 @@
+services:
+  ledger:
+    build: .
+    ports:
+      - "127.0.0.1:${LEDGER_PORT:-8420}:8420"
+    volumes:
+      - vault:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    cpus: 1.0
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8420/api/v1/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+volumes:
+  vault:

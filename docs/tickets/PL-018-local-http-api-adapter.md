@@ -46,6 +46,10 @@ THEN `domain.ErrNotFound` returns `404`, `domain.ErrVerificationFailed` returns 
 
 GIVEN `ledger serve` invoked with a non-loopback `--addr` (e.g., `0.0.0.0:8420`) without `--allow-remote`
 WHEN startup validation runs
+THEN the server binds the requested address in local mode with loopback Host and same-origin checks per [ADR 0006](../adr/0006-explicit-listen-address.md)
+
+GIVEN `--allow-remote` without both TLS files and a nonempty bearer token
+WHEN startup validation runs
 THEN the command exits with code `2` and does not open a network socket
 
 GIVEN a `POST`/`PATCH`/`DELETE` request carrying a cross-origin `Origin` header (e.g., `https://evil.example`)
