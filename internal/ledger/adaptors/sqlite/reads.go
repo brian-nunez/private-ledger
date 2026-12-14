@@ -218,7 +218,7 @@ func (r *Repository) ListAccounts(ctx context.Context) ([]domain.Account, error)
 SELECT id, institution, name, mask_last4, account_group, tax_bucket,
        rate_type, annual_rate_micro_pct, fee_micro_pct,
        monthly_contrib_cents, current_balance_cents, archived,
-       created_at, updated_at
+       created_at, updated_at, management
 FROM accounts
 ORDER BY institution ASC, name ASC, mask_last4 ASC`
 
@@ -513,6 +513,7 @@ func scanAccount(s rowScanner) (domain.Account, error) {
 		&archived,
 		&acct.CreatedAt,
 		&acct.UpdatedAt,
+		&acct.Management,
 	); err != nil {
 		return domain.Account{}, fmt.Errorf("scan account: %w", err)
 	}

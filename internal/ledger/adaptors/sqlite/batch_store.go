@@ -603,8 +603,8 @@ func (r *Repository) insertAccountTx(
 INSERT INTO accounts (
 	id, institution, name, mask_last4, account_group, tax_bucket, rate_type,
 	annual_rate_micro_pct, fee_micro_pct, monthly_contrib_cents,
-	current_balance_cents, archived, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	current_balance_cents, archived, created_at, updated_at, management
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 	if _, err = tx.ExecContext(
 		ctx,
@@ -623,6 +623,7 @@ INSERT INTO accounts (
 		boolToSQLInt(acct.Archived),
 		now,
 		now,
+		string(acct.Management),
 	); err != nil {
 		return "", fmt.Errorf("insert account: %w", err)
 	}

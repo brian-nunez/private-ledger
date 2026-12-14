@@ -227,3 +227,23 @@ func (s IncomePeriodStatus) Valid() bool {
 		return false
 	}
 }
+
+// AccountManagement distinguishes managed and self-directed investment accounts.
+type AccountManagement string
+
+// Account management classifications use an empty value for unspecified accounts.
+const (
+	AccountManagementUnspecified  AccountManagement = ""
+	AccountManagementManaged      AccountManagement = "managed"
+	AccountManagementSelfDirected AccountManagement = "self_directed"
+)
+
+// Valid reports whether an account management classification is recognized.
+func (m AccountManagement) Valid() bool {
+	switch m {
+	case AccountManagementUnspecified, AccountManagementManaged, AccountManagementSelfDirected:
+		return true
+	default:
+		return false
+	}
+}

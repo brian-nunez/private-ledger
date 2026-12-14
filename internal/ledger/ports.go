@@ -354,6 +354,8 @@ const (
 	AccountFieldMaskLast4 = "mask_last4"
 	// AccountFieldAccountGroup is the editable account account_group field.
 	AccountFieldAccountGroup = "account_group"
+	// AccountFieldManagement is the editable account management field.
+	AccountFieldManagement = "management"
 	// AccountFieldTaxBucket is the editable account tax_bucket field.
 	AccountFieldTaxBucket = "tax_bucket"
 	// AccountFieldRateType is the editable account rate_type field.

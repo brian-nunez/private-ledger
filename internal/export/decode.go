@@ -102,6 +102,8 @@ func accountsFromDTO(in []AccountDTO, p *parseAcc) []domain.Account {
 	out := make([]domain.Account, 0, len(in))
 	for _, a := range in {
 		grp := domain.AccountGroup(a.AccountGroup)
+		management := domain.AccountManagement(a.Management)
+		p.checkEnum(management.Valid(), "account management", a.Management)
 		tb := domain.TaxBucket(a.TaxBucket)
 		rt := domain.RateType(a.RateType)
 		p.checkEnum(grp.Valid(), "account_group", a.AccountGroup)
@@ -114,6 +116,7 @@ func accountsFromDTO(in []AccountDTO, p *parseAcc) []domain.Account {
 			Name:           a.Name,
 			MaskLast4:      a.MaskLast4,
 			AccountGroup:   grp,
+			Management:     management,
 			TaxBucket:      tb,
 			RateType:       rt,
 			AnnualRate:     p.rate(a.AnnualRatePct),

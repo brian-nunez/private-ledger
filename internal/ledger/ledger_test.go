@@ -725,6 +725,8 @@ func TestValidateAccountAndMaskRules(t *testing.T) {
 		{Institution: "I", Name: "N", MaskLast4: "123", AccountGroup: domain.AccountGroupCash, TaxBucket: domain.TaxBucketTaxable, RateType: domain.RateTypeAPY},
 		{Institution: "I", Name: "N", MaskLast4: "12a4", AccountGroup: domain.AccountGroupCash, TaxBucket: domain.TaxBucketTaxable, RateType: domain.RateTypeAPY},
 		{Institution: "I", Name: "N", AccountGroup: "bad", TaxBucket: domain.TaxBucketTaxable, RateType: domain.RateTypeAPY},
+		{Institution: "I", Name: "N", AccountGroup: domain.AccountGroupCash, TaxBucket: domain.TaxBucketTaxable, RateType: domain.RateTypeAPY, Management: "bad"},
+
 		{Institution: "I", Name: "N", AccountGroup: domain.AccountGroupCash, TaxBucket: "bad", RateType: domain.RateTypeAPY},
 		{Institution: "I", Name: "N", AccountGroup: domain.AccountGroupCash, TaxBucket: domain.TaxBucketTaxable, RateType: "bad"},
 		{Institution: "I", Name: "N", AccountGroup: domain.AccountGroupCash, TaxBucket: domain.TaxBucketTaxable, RateType: domain.RateTypeAPY, Fee: -1},

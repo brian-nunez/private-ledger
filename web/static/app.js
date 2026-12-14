@@ -1,5 +1,7 @@
 import { api } from './api.js';
 import { createPrivacy } from './privacy.js';
+import { renderOverview } from './overview.js';
+import { renderIncome } from './income.js';
 
 export const privacy = createPrivacy(globalThis.localStorage, () => document.querySelectorAll('[data-money]'));
 const privacyButton = document.querySelector('#privacy');
@@ -43,6 +45,12 @@ function navigate() {
     else link.removeAttribute('aria-current');
   }
   document.dispatchEvent(new CustomEvent('ledger:navigate', { detail: active }));
+  const render = { overview: renderOverview, income: renderIncome }[active];
+  if (render) {
+    const content = document.getElementById(active + '-content');
+    const loading = active === 'overview' ? render(content, showError) : render(content, new Date().getFullYear(), showError);
+    void loading.catch(showError);
+  }
 }
 
 privacyButton.addEventListener('click', () => {

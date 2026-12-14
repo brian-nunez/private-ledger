@@ -35,7 +35,7 @@ func getAccountQuery(ctx context.Context, q rowQuerier, id string) (domain.Accou
 	const query = `
 SELECT id, institution, name, mask_last4, account_group, tax_bucket, rate_type,
        annual_rate_micro_pct, fee_micro_pct, monthly_contrib_cents,
-       current_balance_cents, archived, created_at, updated_at
+       current_balance_cents, archived, created_at, updated_at, management
 FROM accounts
 WHERE id = ?`
 
@@ -234,6 +234,8 @@ func resolveAccountFieldValue(
 		}
 
 		return string(current.AccountGroup), newValue, nil
+	case ledger.AccountFieldManagement:
+		return resolveManagementValue(current.Management, newValue)
 	case ledger.AccountFieldTaxBucket:
 		tb := domain.TaxBucket(newValue)
 		if !tb.Valid() {
@@ -251,6 +253,18 @@ func resolveAccountFieldValue(
 	default:
 		return resolveAccountNumericField(current, field, newValue)
 	}
+}
+
+func resolveManagementValue(
+	current domain.AccountManagement,
+	newValue string,
+) (string, any, error) {
+	management := domain.AccountManagement(newValue)
+	if !management.Valid() {
+		return "", nil, fmt.Errorf("management %q: %w", newValue, domain.ErrInvalidEnum)
+	}
+
+	return string(current), newValue, nil
 }
 
 func resolveAccountNumericField(
@@ -323,6 +337,8 @@ func accountUpdateQuery(field string) string {
 		return `UPDATE accounts SET mask_last4 = ?, updated_at = ? WHERE id = ?`
 	case ledger.AccountFieldAccountGroup:
 		return `UPDATE accounts SET account_group = ?, updated_at = ? WHERE id = ?`
+	case ledger.AccountFieldManagement:
+		return `UPDATE accounts SET management = ?, updated_at = ? WHERE id = ?`
 	case ledger.AccountFieldTaxBucket:
 		return `UPDATE accounts SET tax_bucket = ?, updated_at = ? WHERE id = ?`
 	case ledger.AccountFieldRateType:

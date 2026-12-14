@@ -86,6 +86,8 @@ func TestRepositoryAccountsEditFieldsAndKeyConflict(t *testing.T) {
 		{ledger.AccountFieldName, "High Yield Savings"},
 		{ledger.AccountFieldMaskLast4, "9999"},
 		{ledger.AccountFieldAccountGroup, string(domain.AccountGroupBrokerage)},
+		{ledger.AccountFieldManagement, string(domain.AccountManagementSelfDirected)},
+
 		{ledger.AccountFieldTaxBucket, string(domain.TaxBucketTaxFree)},
 		{ledger.AccountFieldRateType, string(domain.RateTypeReturn)},
 		{ledger.AccountFieldAnnualRateMicroPct, "42500"},
@@ -108,8 +110,21 @@ func TestRepositoryAccountsEditFieldsAndKeyConflict(t *testing.T) {
 
 	got, err := repo.GetAccount(ctx, acct.ID)
 	if err != nil || got.Institution != "American Express" || got.CurrentBalance != 6000000 ||
-		got.Fee != 3500 {
+		got.Fee != 3500 || got.Management != domain.AccountManagementSelfDirected {
 		t.Fatalf("unexpected edited account: %+v (err=%v)", got, err)
+	}
+
+	if _, err = repo.EditAccountField(
+		ctx,
+		acct.ID,
+		ledger.AccountFieldManagement,
+		"unknown",
+		"invalid",
+	); !errors.Is(
+		err,
+		domain.ErrInvalidEnum,
+	) {
+		t.Fatalf("invalid classification: %v", err)
 	}
 
 	if _, err = repo.EditAccountField(

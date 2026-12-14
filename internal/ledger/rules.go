@@ -101,6 +101,7 @@ func ValidateAccountEditableField(field string) error {
 		AccountFieldName,
 		AccountFieldMaskLast4,
 		AccountFieldAccountGroup,
+		AccountFieldManagement,
 		AccountFieldTaxBucket,
 		AccountFieldRateType,
 		AccountFieldAnnualRateMicroPct,
@@ -150,6 +151,10 @@ func ValidateAccount(acct domain.Account) error {
 
 	if err := ValidateMaskLast4(acct.MaskLast4); err != nil {
 		return err
+	}
+
+	if !acct.Management.Valid() {
+		return fmt.Errorf("management %q: %w", acct.Management, domain.ErrInvalidEnum)
 	}
 
 	if !acct.AccountGroup.Valid() {

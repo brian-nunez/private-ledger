@@ -454,3 +454,21 @@ type errReader struct {
 func (e errReader) Read(_ []byte) (int, error) {
 	return 0, e.err
 }
+
+func TestAccountManagementValid(t *testing.T) {
+	t.Parallel()
+
+	for _, value := range []domain.AccountManagement{
+		domain.AccountManagementUnspecified,
+		domain.AccountManagementManaged,
+		domain.AccountManagementSelfDirected,
+	} {
+		if !value.Valid() {
+			t.Errorf("valid classification rejected: %q", value)
+		}
+	}
+
+	if domain.AccountManagement("other").Valid() {
+		t.Fatal("unknown classification accepted")
+	}
+}

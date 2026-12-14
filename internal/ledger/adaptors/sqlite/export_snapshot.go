@@ -52,7 +52,7 @@ func readCoreSnapshotTx(
 	snap.Accounts, err = readRows(ctx, tx, "accounts", `
 SELECT id, institution, name, mask_last4, account_group, tax_bucket, rate_type,
        annual_rate_micro_pct, fee_micro_pct, monthly_contrib_cents,
-       current_balance_cents, archived, created_at, updated_at
+       current_balance_cents, archived, created_at, updated_at, management
 FROM accounts ORDER BY id ASC`, scanAccount)
 	if err != nil {
 		return err

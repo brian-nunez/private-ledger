@@ -114,8 +114,8 @@ func TestVaultOpenMigrateAndReopen(t *testing.T) {
 	assertOpenIdempotentAndNoInitialBackups(t, vault, dbPath)
 
 	ver, verErr := vault.CurrentVersion(ctx)
-	if verErr != nil || ver != 4 {
-		t.Fatalf("CurrentVersion = (%d, %v), want (4, nil)", ver, verErr)
+	if verErr != nil || ver != 5 {
+		t.Fatalf("CurrentVersion = (%d, %v), want (5, nil)", ver, verErr)
 	}
 
 	flowCount := queryInt(t, vault.DB(), "SELECT COUNT(id) FROM flow_types WHERE is_preset = 1")
@@ -145,8 +145,8 @@ func TestVaultOpenMigrateAndReopen(t *testing.T) {
 	})
 
 	ver2, ver2Err := reopened.CurrentVersion(ctx)
-	if ver2Err != nil || ver2 != 4 {
-		t.Fatalf("re-opened CurrentVersion = (%d, %v), want (4, nil)", ver2, ver2Err)
+	if ver2Err != nil || ver2 != 5 {
+		t.Fatalf("re-opened CurrentVersion = (%d, %v), want (5, nil)", ver2, ver2Err)
 	}
 }
 
