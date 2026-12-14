@@ -18,16 +18,21 @@ type backupQueryConn struct {
 	failExec   string
 	failQuery  string
 	rowsBySQL  map[string]driver.Rows
-	execAction func(query string) error
+	execAction func(path string) error
 }
 
 func (c *backupQueryConn) ExecContext(
 	_ context.Context,
 	query string,
-	_ []driver.NamedValue,
+	args []driver.NamedValue,
 ) (driver.Result, error) {
 	if c.execAction != nil {
-		if err := c.execAction(query); err != nil {
+		path, ok := args[0].Value.(string)
+		if !ok {
+			return nil, errVaultDriver
+		}
+
+		if err := c.execAction(path); err != nil {
 			return nil, err
 		}
 	}
@@ -161,6 +166,10 @@ func TestBackupToErrorBranches(t *testing.T) {
 		t.Fatal("expected MkdirAll error in read-only parent")
 	}
 
+	if _, err := v.BackupTo(t.Context(), filepath.Join(roDir, "out.db")); err == nil {
+		t.Fatal("expected private staging directory creation to fail")
+	}
+
 	v.db = openMockBackupDB(t, &backupQueryConn{
 		vaultTestConn: &vaultTestConn{},
 		failExec:      "VACUUM INTO ?",
@@ -179,8 +188,8 @@ func TestBackupToErrorBranches(t *testing.T) {
 	corruptDest := filepath.Join(dir, "corrupt_out.db")
 	v.db = openMockBackupDB(t, &backupQueryConn{
 		vaultTestConn: &vaultTestConn{},
-		execAction: func(_ string) error {
-			return os.WriteFile(corruptDest, []byte("bad-bytes"), filePerms)
+		execAction: func(path string) error {
+			return os.WriteFile(path, []byte("bad-bytes"), filePerms)
 		},
 	})
 
@@ -497,5 +506,62 @@ func TestRestorePropagationErrorBranches(t *testing.T) {
 		filepath.Join(dir, "ok_bak"),
 	); err == nil {
 		t.Fatal("expected Restore error when target has a sidecar")
+	}
+}
+
+func TestBackupPreservesDestinationCreatedDuringVacuum(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	src := filepath.Join(dir, "source.db")
+	dest := filepath.Join(dir, "backup.db")
+
+	v, err := NewVaultBuilder().WithPath(src).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err = v.Open(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	if err = v.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	v.db = openMockBackupDB(t, &backupQueryConn{
+		vaultTestConn: &vaultTestConn{},
+		execAction: func(path string) error {
+			if writeErr := os.WriteFile(path, raw, filePerms); writeErr != nil {
+				return writeErr
+			}
+
+			if _, statErr := os.Lstat(dest); !errors.Is(statErr, os.ErrNotExist) {
+				t.Fatalf("unverified backup visible at destination: %v", statErr)
+			}
+
+			return os.WriteFile(dest, []byte("other writer"), filePerms)
+		},
+	})
+
+	if _, err = v.BackupTo(t.Context(), dest); !errors.Is(err, ErrDestinationExists) {
+		t.Fatalf("expected destination conflict, got %v", err)
+	}
+
+	if got, readErr := os.ReadFile(dest); readErr != nil || string(got) != "other writer" {
+		t.Fatalf("competing file changed: %q, %v", got, readErr)
+	}
+
+	if entries, readErr := os.ReadDir(dir); readErr != nil || len(entries) != 2 {
+		t.Fatalf("unexpected backup residue: %v, %v", entries, readErr)
+	}
+
+	if err = publishBackup(filepath.Join(dir, "missing"), dest); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected missing staged file error, got %v", err)
 	}
 }

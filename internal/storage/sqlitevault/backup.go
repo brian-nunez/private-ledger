@@ -58,19 +58,29 @@ func (v *Vault) BackupTo(ctx context.Context, destPath string) (BackupResult, er
 		return BackupResult{}, fmt.Errorf("create backup destination directory: %w", err)
 	}
 
-	if _, err := v.db.ExecContext(ctx, "VACUUM INTO ?", dest); err != nil {
+	stage, err := os.MkdirTemp(filepath.Dir(dest), ".ledger-backup-*")
+	if err != nil {
+		return BackupResult{}, fmt.Errorf("create private backup directory: %w", err)
+	}
+
+	defer func() { _ = os.RemoveAll(stage) }()
+
+	staged := filepath.Join(stage, "vault.db")
+	if _, err = v.db.ExecContext(ctx, "VACUUM INTO ?", staged); err != nil {
 		return BackupResult{}, fmt.Errorf("vacuum backup into %s: %w", dest, err)
 	}
 
-	if err := os.Chmod(dest, filePerms); err != nil {
+	if err = os.Chmod(staged, filePerms); err != nil {
 		return BackupResult{}, fmt.Errorf("chmod backup file: %w", err)
 	}
 
-	version, raw, err := verifySQLiteBackupFile(ctx, dest, v.migrationsFS, v.migrationsDir)
+	version, raw, err := verifySQLiteBackupFile(ctx, staged, v.migrationsFS, v.migrationsDir)
 	if err != nil {
-		_ = os.Remove(dest)
-
 		return BackupResult{}, fmt.Errorf("verify backup file: %w", err)
+	}
+
+	if err = publishBackup(staged, dest); err != nil {
+		return BackupResult{}, err
 	}
 
 	sum := sha256.Sum256(raw)
@@ -149,8 +159,21 @@ func restoreWithMigrations(
 	}, nil
 }
 
+func publishBackup(staged, dest string) error {
+	err := os.Link(staged, dest)
+	if errors.Is(err, os.ErrExist) {
+		return fmt.Errorf("backup destination %s: %w", dest, ErrDestinationExists)
+	}
+
+	if err != nil {
+		return fmt.Errorf("publish backup %s: %w", dest, err)
+	}
+
+	return nil
+}
+
 func ensureDestinationAbsent(dest string) error {
-	_, err := os.Stat(dest)
+	_, err := os.Lstat(dest)
 	if err == nil {
 		return fmt.Errorf("backup destination %s: %w", dest, ErrDestinationExists)
 	}
