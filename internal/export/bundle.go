@@ -28,23 +28,24 @@ type Options struct {
 
 // BundleV1 is the versioned, lossless JSON representation of a PrivateLedger vault.
 type BundleV1 struct {
-	SchemaVersion        int                      `json:"schema_version"`
-	ExportedAt           string                   `json:"exported_at"`
-	Accounts             []AccountDTO             `json:"accounts"`
-	ContributionCaps     []ContributionCapDTO     `json:"contribution_caps,omitempty"`
-	AccountRateSchedules []AccountRateScheduleDTO `json:"account_rate_schedules"`
-	Statements           []StatementDTO           `json:"statements"`
-	Transactions         []TransactionDTO         `json:"transactions"`
-	PayStubs             []PayStubDTO             `json:"pay_stubs"`
-	IncomeBaselines      []IncomeBaselineDTO      `json:"income_baselines"`
-	MonthlyIncomePeriods []MonthlyIncomePeriodDTO `json:"monthly_income_periods"`
-	FlowTypes            []FlowTypeDTO            `json:"flow_types"`
-	Buckets              []BucketDTO              `json:"buckets"`
-	MerchantGroups       []MerchantGroupDTO       `json:"merchant_groups"`
-	CategorizationRules  []CategorizationRuleDTO  `json:"categorization_rules"`
-	ImportBatches        []ImportBatchDTO         `json:"import_batches"`
-	AuditEvents          []AuditEventDTO          `json:"audit_events"`
-	RawArtifacts         []RawArtifactDTO         `json:"raw_artifacts"`
+	SchemaVersion          int                        `json:"schema_version"`
+	ExportedAt             string                     `json:"exported_at"`
+	Accounts               []AccountDTO               `json:"accounts"`
+	AccountSnapshotChanges []AccountSnapshotChangeDTO `json:"account_snapshot_changes"`
+	ContributionCaps       []ContributionCapDTO       `json:"contribution_caps,omitempty"`
+	AccountRateSchedules   []AccountRateScheduleDTO   `json:"account_rate_schedules"`
+	Statements             []StatementDTO             `json:"statements"`
+	Transactions           []TransactionDTO           `json:"transactions"`
+	PayStubs               []PayStubDTO               `json:"pay_stubs"`
+	IncomeBaselines        []IncomeBaselineDTO        `json:"income_baselines"`
+	MonthlyIncomePeriods   []MonthlyIncomePeriodDTO   `json:"monthly_income_periods"`
+	FlowTypes              []FlowTypeDTO              `json:"flow_types"`
+	Buckets                []BucketDTO                `json:"buckets"`
+	MerchantGroups         []MerchantGroupDTO         `json:"merchant_groups"`
+	CategorizationRules    []CategorizationRuleDTO    `json:"categorization_rules"`
+	ImportBatches          []ImportBatchDTO           `json:"import_batches"`
+	AuditEvents            []AuditEventDTO            `json:"audit_events"`
+	RawArtifacts           []RawArtifactDTO           `json:"raw_artifacts"`
 }
 
 // ContributionCapDTO preserves the annual cap as exact decimal money.
