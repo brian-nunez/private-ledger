@@ -44,6 +44,13 @@ func CurrentPortfolio(
 	accounts []domain.Account,
 	averageMonthlySpending domain.Money,
 ) (Portfolio, error) {
+	return portfolioForSpending(accounts, big.NewRat(int64(averageMonthlySpending), 1))
+}
+
+func portfolioForSpending(
+	accounts []domain.Account,
+	averageMonthlySpending *big.Rat,
+) (Portfolio, error) {
 	groups := make(map[domain.AccountGroup]*big.Int)
 	buckets := make(map[domain.TaxBucket]*big.Int)
 	total, cash, weightedAPY := new(big.Int), new(big.Int), new(big.Int)
@@ -72,7 +79,7 @@ func CurrentPortfolio(
 
 func portfolioFromTotals(
 	groups map[domain.AccountGroup]*big.Int, buckets map[domain.TaxBucket]*big.Int,
-	total, cash, weightedAPY *big.Int, averageMonthlySpending domain.Money,
+	total, cash, weightedAPY *big.Int, averageMonthlySpending *big.Rat,
 ) (Portfolio, error) {
 	if !total.IsInt64() || !cash.IsInt64() {
 		return Portfolio{}, fmt.Errorf(
@@ -139,13 +146,17 @@ func balanceShares[K ~string](totals map[K]*big.Int, total *big.Int) ([]BalanceS
 	return rows, nil
 }
 
-func summarizeCash(cash, weightedAPY *big.Int, spending domain.Money) (CashYield, error) {
+func summarizeCash(cash, weightedAPY *big.Int, spending *big.Rat) (CashYield, error) {
 	apy := scaledRatio(weightedAPY, cash, 1)
 	interest := scaledRatio(weightedAPY, big.NewInt(monthsPerYear*percentScale), 1)
 	runway := new(big.Int)
 
-	if cash.Sign() > 0 && spending > 0 {
-		runway = scaledRatio(cash, big.NewInt(int64(spending)), tenthsPerMonth)
+	if cash.Sign() > 0 && spending.Sign() > 0 {
+		runway = scaledRatio(
+			new(big.Int).Mul(cash, spending.Denom()),
+			spending.Num(),
+			tenthsPerMonth,
+		)
 	}
 
 	if !apy.IsInt64() || !interest.IsInt64() || !runway.IsInt64() {
