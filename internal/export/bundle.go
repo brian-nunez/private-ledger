@@ -227,6 +227,7 @@ type RawArtifactDTO struct {
 	SchemaVersion    int    `json:"schema_version"`
 	OriginalFilename string `json:"original_filename"`
 	RawBytes         []byte `json:"raw_bytes"`
+	ProfileJSON      string `json:"profile_json,omitempty"`
 	CreatedAt        string `json:"created_at"`
 }
 

@@ -7,6 +7,7 @@ import (
 
 	"github.com/brian-nunez/private-ledger/internal/domain"
 	"github.com/brian-nunez/private-ledger/internal/ingest"
+	csvadaptor "github.com/brian-nunez/private-ledger/internal/ingest/adaptors/csv"
 	"github.com/brian-nunez/private-ledger/internal/schema"
 )
 
@@ -659,5 +660,85 @@ func TestPipelineRejectAndRollbackErrorPaths(t *testing.T) {
 		rollbackErr: boom,
 	}).Rollback(ctx, "b1", false); !errors.Is(err, boom) {
 		t.Fatalf("Rollback rollbackErr = %v, want %v", err, boom)
+	}
+}
+
+func TestPipelineStageAndReplayCSVProfile(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	profile := `{
+		"account":{"institution":"Test Bank","name":"Checking","account_group":"cash","tax_bucket":"taxable"},
+		"date_layout":"YYYY-MM-DD",
+		"invert_sign":true,
+		"columns":{"date":"Date","description":"Desc","amount":"Amt"}
+	}`
+
+	decoder, err := (&csvadaptor.Decoder{}).WithProfileJSON(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	store := &fakeBatchStore{}
+
+	pipeline, err := ingest.NewPipelineBuilder().
+		WithDecoder(decoder).
+		WithStore(store).
+		WithReader(&fakeReader{}).
+		Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	input := []byte("Date,Desc,Amt\n2026-11-01,Payment,100.00\n")
+	if _, err = pipeline.StageAndVerify(ctx, "csv", input, "input.csv"); err != nil {
+		t.Fatal(err)
+	}
+
+	artifact := store.stagedArtifact
+	if artifact.ProfileJSON == "" {
+		t.Fatal("staging discarded the profile")
+	}
+
+	replayed, err := pipeline.StageArtifact(ctx, artifact)
+	if err != nil || replayed.Report.HasErrors() {
+		t.Fatalf("replay result = %v, %v", replayed, err)
+	}
+}
+
+func TestPipelineReplayRejectsMissingMappingAndInvalidCSV(t *testing.T) {
+	t.Parallel()
+
+	pipeline, err := ingest.NewPipelineBuilder().WithDecoder(&csvadaptor.Decoder{}).
+		WithStore(&fakeBatchStore{}).WithReader(&fakeReader{}).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	artifact := domain.RawArtifact{SourceFormat: "csv"}
+	if _, err = pipeline.StageArtifact(
+		t.Context(),
+		artifact,
+	); !errors.Is(
+		err,
+		csvadaptor.ErrInvalidProfile,
+	) {
+		t.Fatalf("replay without stored mapping: %v", err)
+	}
+
+	artifact.ProfileJSON = `{
+		"account":{"institution":"Test Bank","name":"Checking","account_group":"cash","tax_bucket":"taxable"},
+		"date_layout":"YYYY-MM-DD",
+		"columns":{"date":"Date","description":"Desc","amount":"Amt"}
+	}`
+
+	if _, err = pipeline.StageArtifact(
+		t.Context(),
+		artifact,
+	); !errors.Is(
+		err,
+		csvadaptor.ErrInvalidCSV,
+	) {
+		t.Fatalf("replay with empty CSV: %v", err)
 	}
 }

@@ -308,6 +308,7 @@ func rawArtifactsToDTO(in []domain.RawArtifact) []RawArtifactDTO {
 			SchemaVersion:    a.SchemaVersion,
 			OriginalFilename: a.OriginalFilename,
 			RawBytes:         slices.Clone(a.RawBytes),
+			ProfileJSON:      a.ProfileJSON,
 			CreatedAt:        a.CreatedAt,
 		})
 	}

@@ -5,11 +5,11 @@
 
 ## Problem & Goal
 
-Implement pure Go analytics for monthly cash flow, savings rate, 2-level bucket/merchant-group spending trends (strictly respecting `flow_types.behavior` so investments and transfers never inflate spending), and annual tax-advantaged contribution cap tracking (`401(k)`, `Roth IRA`, `HSA`) backed by a forward-only migration `0003_contribution_caps.sql`.
+Implement pure Go analytics for monthly cash flow, savings rate, 2-level bucket/merchant-group spending trends (strictly respecting `flow_types.behavior` so investments and transfers never inflate spending), and annual tax-advantaged contribution cap tracking (`401(k)`, `Roth IRA`, `HSA`) backed by a forward-only migration `0004_contribution_caps.sql`.
 
 ## Scope & Files
 
-- `internal/storage/sqlitevault/migrations/0003_contribution_caps.sql` (new)
+- `internal/storage/sqlitevault/migrations/0004_contribution_caps.sql` (new)
 - `internal/domain/entities.go` (`ContributionCap`)
 - `internal/ledger/ports.go`, `internal/ledger/service.go`
 - `internal/ledger/adaptors/sqlite/caps.go` (new)
@@ -18,7 +18,7 @@ Implement pure Go analytics for monthly cash flow, savings rate, 2-level bucket/
 
 ## Non-Negotiable Constraints
 
-- **Never edit applied migrations (`0001_initial.sql`, `0002_*.sql`).** Add `0003_contribution_caps.sql`.
+- **Never edit applied migrations (`0001_initial.sql`, `0002_*.sql`, `0003_*.sql`).** Add `0004_contribution_caps.sql`.
 - Follow `AGENTS.md`: exact integer `domain.Money` and `domain.MicroPct` only (zero `float64`); silent `internal/`; raw SQL only; zero `//nolint` or `t.Skip*`.
 
 ## Out of Scope
@@ -66,4 +66,4 @@ THEN uncategorized transactions are counted separately in `UncategorizedCount` /
 ### Verification Oracle
 
 - **Raw source of truth:** `internal/storage/sqlitevault/migrations/0001_initial.sql:61-78,91-108`, `docs/product-overview.md:39,48`.
-- **External proof:** SQLite migration test (`0002 -> 0003`) plus pure analytics unit tests proving `invested`/`neutral` exclusion, 2-level rollup sums, and cap math, plus `make check && make test-fuzz && make test-mutation`.
+- **External proof:** SQLite migration test (`0003 -> 0004`) plus pure analytics unit tests proving `invested`/`neutral` exclusion, 2-level rollup sums, and cap math, plus `make check && make test-fuzz && make test-mutation`.

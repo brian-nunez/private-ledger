@@ -16,6 +16,7 @@ import (
 	"github.com/brian-nunez/private-ledger/internal/export"
 	"github.com/brian-nunez/private-ledger/internal/ingest"
 	"github.com/brian-nunez/private-ledger/internal/ingest/adaptors"
+	csvadaptor "github.com/brian-nunez/private-ledger/internal/ingest/adaptors/csv"
 	"github.com/brian-nunez/private-ledger/internal/ingest/adaptors/jsonv1"
 	"github.com/brian-nunez/private-ledger/internal/ledger"
 	"github.com/brian-nunez/private-ledger/internal/ledger/adaptors/sqlite"
@@ -98,6 +99,39 @@ type SliceFormat = export.SliceFormat
 
 // SliceRequest aliases export.SliceRequest for thin entry points.
 type SliceRequest = export.SliceRequest
+
+// CSVProfile aliases csvadaptor.MappingProfile for thin entry points.
+type CSVProfile = csvadaptor.MappingProfile
+
+const (
+	// FormatJSONV1 identifies the strict v1 JSON import format.
+	FormatJSONV1 = jsonv1.FormatName
+	// FormatCSV identifies the strict profile-mapped CSV import format.
+	FormatCSV = csvadaptor.FormatName
+)
+
+// ErrBackupInvalid aliases sqlitevault.ErrCorruptVault for CLI exit-code mapping.
+var ErrBackupInvalid = sqlitevault.ErrCorruptVault
+
+// ParseCSVProfile parses and validates a strict CSV mapping profile JSON document.
+func ParseCSVProfile(raw []byte) (CSVProfile, error) {
+	prof, err := csvadaptor.ParseProfile(raw)
+	if err != nil {
+		return CSVProfile{}, fmt.Errorf("parse csv profile: %w", err)
+	}
+
+	return prof, nil
+}
+
+// NewCSVDecoder constructs a strict CSV Decoder from profile.
+func NewCSVDecoder(profile CSVProfile) (adaptors.Decoder, error) {
+	dec, err := csvadaptor.NewDecoderBuilder().WithProfile(profile).Build()
+	if err != nil {
+		return nil, fmt.Errorf("build csv decoder: %w", err)
+	}
+
+	return dec, nil
+}
 
 // ImportResult reports the outcome of staging, verifying, and committing an
 // import payload.
@@ -220,6 +254,10 @@ func (b *Builder) wireController(
 		WithDecoder(decoder).
 		WithStore(repo).
 		WithReader(repo)
+	if decoder != nil {
+		pipelineBuilder.WithDecoder(&csvadaptor.Decoder{})
+	}
+
 	for _, extra := range b.extraDecoders {
 		pipelineBuilder = pipelineBuilder.WithDecoder(extra)
 	}
@@ -574,12 +612,7 @@ func replaySingleBatch(
 	ephemeral *Controller,
 	item ledger.CommittedBatchArtifact,
 ) error {
-	stageRes, err := ephemeral.pipeline.StageAndVerify(
-		ctx,
-		item.Artifact.SourceFormat,
-		item.Artifact.RawBytes,
-		item.Artifact.OriginalFilename,
-	)
+	stageRes, err := ephemeral.pipeline.StageArtifact(ctx, item.Artifact)
 	if err != nil {
 		return fmt.Errorf("stage replay batch %s: %w", item.Batch.ID, err)
 	}

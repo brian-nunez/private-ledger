@@ -699,7 +699,7 @@ func (r *Repository) ListCommittedBatchesWithArtifacts(
 	const query = `
 SELECT b.id, b.state, b.source_format, b.schema_version, b.artifact_sha256,
        b.summary_json, b.created_at, b.committed_at, b.rolled_back_at,
-       a.sha256, a.source_format, a.schema_version, a.original_filename, a.raw_bytes, a.created_at
+       a.sha256, a.source_format, a.schema_version, a.original_filename, a.raw_bytes, a.created_at, a.profile_json
 FROM import_batches b
 JOIN raw_artifacts a ON a.sha256 = b.artifact_sha256
 WHERE b.state = 'committed'
@@ -738,6 +738,7 @@ func scanCommittedBatchArtifact(s rowScanner) (ledger.CommittedBatchArtifact, er
 		&out.Artifact.OriginalFilename,
 		&out.Artifact.RawBytes,
 		&out.Artifact.CreatedAt,
+		&out.Artifact.ProfileJSON,
 	); err != nil {
 		return ledger.CommittedBatchArtifact{}, fmt.Errorf("scan committed batch artifact: %w", err)
 	}

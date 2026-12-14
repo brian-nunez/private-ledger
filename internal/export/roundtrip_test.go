@@ -78,15 +78,16 @@ func seedFullVault(t *testing.T, repo *sqlite.Repository) {
 
 	if err = repo.StageBatch(ctx, domain.RawArtifact{
 		SHA256:           "sha-rt-1",
-		SourceFormat:     "json_v1",
+		SourceFormat:     "csv",
 		SchemaVersion:    1,
-		OriginalFilename: "stmt.json",
-		RawBytes:         []byte(`{"raw":"bytes"}`),
+		OriginalFilename: "stmt.csv",
+		RawBytes:         []byte("Date,Desc,Amount\n2026-11-01,Payroll,1000.00\n"),
+		ProfileJSON:      `{"account":{"institution":"Bank","name":"Checking","account_group":"cash","tax_bucket":"taxable"},"date_layout":"YYYY-MM-DD","columns":{"date":"Date","description":"Desc","amount":"Amount"}}`,
 		CreatedAt:        "2026-11-30T00:00:00Z",
 	}, domain.ImportBatch{
 		ID:             "b-rt-1",
 		State:          domain.BatchStateVerified,
-		SourceFormat:   "json_v1",
+		SourceFormat:   "csv",
 		SchemaVersion:  1,
 		ArtifactSHA256: "sha-rt-1",
 		SummaryJSON:    `{}`,
@@ -290,14 +291,15 @@ func loadRawAndBatches(t *testing.T, db *sql.DB, snap ledger.VaultSnapshot) {
 	for _, a := range snap.RawArtifacts {
 		if _, err := db.ExecContext(
 			ctx,
-			`INSERT INTO raw_artifacts (sha256, source_format, schema_version, original_filename, raw_bytes, created_at)
-			 VALUES (?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO raw_artifacts (sha256, source_format, schema_version, original_filename, raw_bytes, created_at, profile_json)
+			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 			a.SHA256,
 			a.SourceFormat,
 			a.SchemaVersion,
 			a.OriginalFilename,
 			a.RawBytes,
 			a.CreatedAt,
+			a.ProfileJSON,
 		); err != nil {
 			t.Fatalf("insert raw_artifact: %v", err)
 		}

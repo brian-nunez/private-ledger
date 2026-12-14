@@ -33,22 +33,8 @@ func (r *Repository) StageBatch(
 	}
 
 	return r.withTx(ctx, "stage batch", func(txCtx context.Context, tx *sql.Tx) error {
-		const insertArtifact = `
-INSERT OR IGNORE INTO raw_artifacts (
-	sha256, source_format, schema_version, original_filename, raw_bytes, created_at
-) VALUES (?, ?, ?, ?, ?, ?)`
-
-		if _, err := tx.ExecContext(
-			txCtx,
-			insertArtifact,
-			artifact.SHA256,
-			artifact.SourceFormat,
-			artifact.SchemaVersion,
-			artifact.OriginalFilename,
-			artifact.RawBytes,
-			artifact.CreatedAt,
-		); err != nil {
-			return fmt.Errorf("insert raw artifact: %w", err)
+		if err := persistRawArtifact(txCtx, tx, artifact); err != nil {
+			return err
 		}
 
 		const insertBatch = `
@@ -72,6 +58,45 @@ INSERT INTO import_batches (
 
 		return nil
 	})
+}
+
+func persistRawArtifact(ctx context.Context, tx *sql.Tx, artifact domain.RawArtifact) error {
+	const insertArtifact = `
+INSERT OR IGNORE INTO raw_artifacts (
+	sha256, source_format, schema_version, original_filename, raw_bytes, created_at, profile_json
+) VALUES (?, ?, ?, ?, ?, ?, ?)`
+
+	if _, err := tx.ExecContext(
+		ctx,
+		insertArtifact,
+		artifact.SHA256,
+		artifact.SourceFormat,
+		artifact.SchemaVersion,
+		artifact.OriginalFilename,
+		artifact.RawBytes,
+		artifact.CreatedAt,
+		artifact.ProfileJSON,
+	); err != nil {
+		return fmt.Errorf("insert raw artifact: %w", err)
+	}
+
+	var profile string
+
+	err := tx.QueryRowContext(ctx, "SELECT profile_json FROM raw_artifacts WHERE sha256 = ?", artifact.SHA256).
+		Scan(&profile)
+	if err != nil {
+		return fmt.Errorf("load raw artifact profile: %w", err)
+	}
+
+	if profile != artifact.ProfileJSON {
+		return fmt.Errorf(
+			"artifact %q already has a different mapping profile: %w",
+			artifact.SHA256,
+			domain.ErrConflict,
+		)
+	}
+
+	return nil
 }
 
 // UpdateBatchState updates a batch's lifecycle state and summary JSON.
@@ -187,7 +212,7 @@ func (r *Repository) GetBatchWithArtifact(
 	}
 
 	const query = `
-SELECT sha256, source_format, schema_version, original_filename, raw_bytes, created_at
+SELECT sha256, source_format, schema_version, original_filename, raw_bytes, created_at, profile_json
 FROM raw_artifacts
 WHERE sha256 = ?`
 
@@ -200,6 +225,7 @@ WHERE sha256 = ?`
 		&artifact.OriginalFilename,
 		&artifact.RawBytes,
 		&artifact.CreatedAt,
+		&artifact.ProfileJSON,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.ImportBatch{}, domain.RawArtifact{}, fmt.Errorf(

@@ -9,3 +9,10 @@ type Decoder interface {
 	Format() string
 	Decode(raw []byte, originalFilename string) (*schema.ImportPayload, error)
 }
+
+// ProfiledDecoder retains the configuration required to decode a stored artifact.
+type ProfiledDecoder interface {
+	Decoder
+	ProfileJSON() string
+	WithProfileJSON(profile string) (Decoder, error)
+}

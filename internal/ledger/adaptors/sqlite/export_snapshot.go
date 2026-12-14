@@ -167,7 +167,7 @@ FROM audit_events ORDER BY id ASC`, scanAuditEvent)
 	}
 
 	snap.RawArtifacts, err = readRows(ctx, tx, "raw artifacts", `
-SELECT sha256, source_format, schema_version, original_filename, raw_bytes, created_at
+SELECT sha256, source_format, schema_version, original_filename, raw_bytes, created_at, profile_json
 FROM raw_artifacts ORDER BY sha256 ASC`, scanRawArtifact)
 
 	return err
@@ -183,6 +183,7 @@ func scanRawArtifact(s rowScanner) (domain.RawArtifact, error) {
 		&a.OriginalFilename,
 		&a.RawBytes,
 		&a.CreatedAt,
+		&a.ProfileJSON,
 	); err != nil {
 		return domain.RawArtifact{}, fmt.Errorf("scan raw artifact: %w", err)
 	}
