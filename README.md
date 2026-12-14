@@ -2,6 +2,30 @@
 
 PrivateLedger is a local-first personal finance application centered around financial visibility, historical analysis, and data ownership. Instead of connecting directly to financial institutions, you manually import monthly financial statements and pay stubs to build a complete record of your finances over time.
 
+## Run with Docker
+
+From the repository root, run the following command with Docker Compose.
+
+```sh
+docker compose up --build -d --wait
+```
+
+Open [PrivateLedger](http://127.0.0.1:8420). The image builds the Go CLI and the templ, templUI and Tailwind interface. Docker is the only host prerequisite. To publish a different port, run `LEDGER_PORT=9000 docker compose up -d --wait` and open [port 9000](http://127.0.0.1:9000).
+
+Compose stores the SQLite vault and its sidecars in the named `vault` volume at `/data`. Use `docker compose down` to stop and remove the container while keeping the data. **Adding `--volumes` deletes the vault.** Keep the Compose project name stable so subsequent starts use the same volume.
+
+For a standalone image without Compose, use the following commands. This example uses a separate named volume and starts with an empty vault on first use.
+
+```sh
+docker build -t private-ledger:local .
+docker network create private-ledger-local  # once per Docker host
+docker run --rm --name private-ledger --read-only --cap-drop ALL \
+  --network private-ledger-local -p 127.0.0.1:8420:8420 \
+  -v private-ledger-vault:/data private-ledger:local
+```
+
+The listener inside the image uses `--addr 0.0.0.0:8420`. Keep the published address on host loopback and the bridge private. Local mode has no login. Other containers on the same network can reach the listener. Never expose this port to a LAN or the internet. See [listener options](web/README.md) for authenticated remote API access.
+
 ## Product Philosophy
 
 - **Ownership:** You retain full control of your financial records locally.

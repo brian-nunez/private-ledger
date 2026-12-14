@@ -1,0 +1,15 @@
+**
+!go.mod
+!go.sum
+!cmd/ledger/*.go
+!internal/**/*.go
+!internal/storage/sqlitevault/migrations/*.sql
+**/*_test.go
+!web/go.mod
+!web/go.sum
+!web/main.go
+!web/shell.templ
+!web/styles.css
+!web/static/*.js
+!web/package.json
+!web/package-lock.json

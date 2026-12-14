@@ -61,8 +61,7 @@ func TestServeConfigurationRejectsUnsafeOptions(t *testing.T) {
 		{"--unknown"},
 		{"--vault", "vault.db", "--addr", "no-port"},
 		{"--vault", "vault.db", "--addr", "127.0.0.1:bad"},
-		{"--vault", "vault.db", "--addr", "example.test:80"},
-		{"--vault", "vault.db", "--addr", "0.0.0.0:8420"},
+		{"--vault", "vault.db", "--addr", ":8420"},
 		{"--vault", "vault.db", "--addr", "0.0.0.0:8420", "--allow-remote"},
 		{"--vault", "vault.db", "--tls-cert", "cert.pem"},
 	} {
@@ -330,5 +329,19 @@ func TestServerTimeouts(t *testing.T) {
 		server.IdleTimeout != time.Minute || server.WriteTimeout != time.Minute {
 		t.Fatalf("unexpected server timeouts: header=%v read=%v idle=%v write=%v",
 			server.ReadHeaderTimeout, server.ReadTimeout, server.IdleTimeout, server.WriteTimeout)
+	}
+}
+
+func TestServeExplicitLocalAddresses(t *testing.T) {
+	t.Parallel()
+
+	for _, address := range []string{"0.0.0.0:8420", "example.test:8088", "[::1]:9443"} {
+		cfg, err := parseServeConfig(
+			[]string{"--vault", "vault.db", "--addr", address},
+			testRemoteToken,
+		)
+		if err != nil || cfg.address != address || cfg.token != "" {
+			t.Fatalf("local address %q: %+v, %v", address, cfg, err)
+		}
 	}
 }

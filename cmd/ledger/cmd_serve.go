@@ -8,7 +8,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/netip"
 	"os"
 	"os/signal"
 	"strconv"
@@ -101,16 +100,15 @@ func parseServeConfig(args []string, lookupEnv func(string) (string, bool)) (ser
 		address = net.JoinHostPort(host, port)
 	}
 
-	ip, err := netip.ParseAddr(host)
-	if err != nil {
-		return serveConfig{}, fmt.Errorf("--addr requires a literal IP or localhost: %w", errUsage)
+	if strings.TrimSpace(host) == "" {
+		return serveConfig{}, fmt.Errorf("--addr requires a host: %w", errUsage)
 	}
 
-	return authorizeServeConfig(parsed, address, vault, ip.Unmap().IsLoopback(), lookupEnv)
+	return authorizeServeConfig(parsed, address, vault, lookupEnv)
 }
 
 func authorizeServeConfig(
-	parsed *parsedArgs, address, vault string, loopback bool, lookupEnv func(string) (string, bool),
+	parsed *parsedArgs, address, vault string, lookupEnv func(string) (string, bool),
 ) (serveConfig, error) {
 	cfg := serveConfig{
 		address:   address,
@@ -120,7 +118,7 @@ func authorizeServeConfig(
 		tlsCert:   parsed.optionalValue("tls-cert"),
 		tlsKey:    parsed.optionalValue("tls-key"),
 	}
-	if loopback && !parsed.flagBool("allow-remote") {
+	if !parsed.flagBool("allow-remote") {
 		if (cfg.tlsCert == "") != (cfg.tlsKey == "") {
 			return serveConfig{}, fmt.Errorf(
 				"--tls-cert and --tls-key must be set together: %w",
@@ -129,13 +127,6 @@ func authorizeServeConfig(
 		}
 
 		return cfg, nil
-	}
-
-	if !parsed.flagBool("allow-remote") {
-		return serveConfig{}, fmt.Errorf(
-			"non-loopback --addr requires --allow-remote: %w",
-			errUsage,
-		)
 	}
 
 	token, ok := lookupEnv(remoteTokenEnv)
