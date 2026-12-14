@@ -114,6 +114,7 @@ const (
 )
 
 var commandHandlers = map[string]func(context.Context, string, []string, io.Writer) error{
+	"serve":          runServe,
 	"analytics":      runAnalytics,
 	"verify":         runVerify,
 	"import":         runImport,
@@ -159,6 +160,7 @@ commands:
   commit       --vault <path> --batch <id>
   reject       --vault <path> --batch <id> [--reason <text>]
   export       --vault <path> --kind <kind> [--output-format json|ndjson|csv] [--out <new-file>]
+  serve        --vault <path> [--addr 127.0.0.1:8420] [--static-dir <dir>]
   analytics    overview|cashflow --vault <path> [--months <count>]
   analytics    income --vault <path> [--year <year>]
   analytics    projections --vault <path> [--year <year>] [--month <month>] [--years <count>]

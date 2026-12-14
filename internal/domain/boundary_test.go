@@ -123,7 +123,10 @@ func allowedPackageImports() map[string][]string {
 			"internal/export",
 			"internal/storage/sqlitevault",
 		},
+		"internal/httpapi": {"internal/controller", "internal/domain", "internal/ledger"},
+
 		"cmd/ledger": {
+			"internal/httpapi",
 			"internal/controller",
 			"internal/domain",
 			"internal/schema",
