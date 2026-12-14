@@ -65,6 +65,13 @@ FROM account_rate_schedules ORDER BY account_id ASC, year ASC, month ASC`, scanA
 		return err
 	}
 
+	snap.ContributionCaps, err = readRows(ctx, tx, "contribution caps", `
+SELECT year, label, account_id, annual_cap_cents
+FROM contribution_caps ORDER BY year, label, account_id`, scanContributionCap)
+	if err != nil {
+		return err
+	}
+
 	snap.Statements, err = readRows(ctx, tx, "statements", `
 SELECT id, account_id, batch_id, period_start, period_end,
        opening_balance_cents, closing_balance_cents, reconciled, created_at

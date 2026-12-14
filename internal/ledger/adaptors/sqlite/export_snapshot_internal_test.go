@@ -47,6 +47,7 @@ func TestReadVaultSnapshotDroppedTables(t *testing.T) {
 	tables := []string{
 		"accounts",
 		"account_rate_schedules",
+		"contribution_caps",
 		"statements",
 		"transactions",
 		"pay_stubs",

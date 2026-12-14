@@ -21,6 +21,7 @@ func snapshotToBundleV1(
 		SchemaVersion:        BundleSchemaVersionV1,
 		ExportedAt:           exportedAt,
 		Accounts:             accountsToDTO(snap.Accounts),
+		ContributionCaps:     contributionCapsToDTO(snap.ContributionCaps),
 		AccountRateSchedules: rateSchedulesToDTO(snap.AccountRateSchedules),
 		Statements:           statementsToDTO(snap.Statements),
 		Transactions:         transactionsToDTO(snap.Transactions),
@@ -310,6 +311,20 @@ func rawArtifactsToDTO(in []domain.RawArtifact) []RawArtifactDTO {
 			RawBytes:         slices.Clone(a.RawBytes),
 			ProfileJSON:      a.ProfileJSON,
 			CreatedAt:        a.CreatedAt,
+		})
+	}
+
+	return out
+}
+
+func contributionCapsToDTO(in []domain.ContributionCap) []ContributionCapDTO {
+	out := make([]ContributionCapDTO, 0, len(in))
+	for _, limitConfig := range in {
+		out = append(out, ContributionCapDTO{
+			Year:      limitConfig.Year,
+			Label:     limitConfig.Label,
+			AccountID: limitConfig.AccountID,
+			AnnualCap: limitConfig.AnnualCap.Format(),
 		})
 	}
 

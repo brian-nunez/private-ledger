@@ -104,7 +104,7 @@ func portfolioFromTotals(
 	}, nil
 }
 
-func addCategoryBalance[K ~string](totals map[K]*big.Int, key K, balance *big.Int) {
+func addCategoryBalance[K comparable](totals map[K]*big.Int, key K, balance *big.Int) {
 	if totals[key] == nil {
 		totals[key] = new(big.Int)
 	}

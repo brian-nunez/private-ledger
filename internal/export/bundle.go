@@ -31,6 +31,7 @@ type BundleV1 struct {
 	SchemaVersion        int                      `json:"schema_version"`
 	ExportedAt           string                   `json:"exported_at"`
 	Accounts             []AccountDTO             `json:"accounts"`
+	ContributionCaps     []ContributionCapDTO     `json:"contribution_caps,omitempty"`
 	AccountRateSchedules []AccountRateScheduleDTO `json:"account_rate_schedules"`
 	Statements           []StatementDTO           `json:"statements"`
 	Transactions         []TransactionDTO         `json:"transactions"`
@@ -44,6 +45,14 @@ type BundleV1 struct {
 	ImportBatches        []ImportBatchDTO         `json:"import_batches"`
 	AuditEvents          []AuditEventDTO          `json:"audit_events"`
 	RawArtifacts         []RawArtifactDTO         `json:"raw_artifacts"`
+}
+
+// ContributionCapDTO preserves the annual cap as exact decimal money.
+type ContributionCapDTO struct {
+	Year      int    `json:"year"`
+	Label     string `json:"label"`
+	AccountID string `json:"account_id"`
+	AnnualCap string `json:"annual_cap"`
 }
 
 // AccountDTO serializes domain.Account with exact decimal money and percent strings.

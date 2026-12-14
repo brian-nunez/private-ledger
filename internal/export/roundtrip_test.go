@@ -70,6 +70,8 @@ func seedFullVault(t *testing.T, repo *sqlite.Repository) {
 		t.Fatalf("CreateAccount: %v", err)
 	}
 
+	seedContributionCap(t, repo, acct.ID)
+
 	if _, err = repo.UpsertAccountRateSchedule(ctx, domain.AccountRateSchedule{
 		AccountID: acct.ID, Year: 2026, Month: 11, Rate: 45_000, MonthlyContrib: 60_000,
 	}, "rate bump"); err != nil {
@@ -355,6 +357,8 @@ func loadAccountsAndStatements(t *testing.T, db *sql.DB, snap ledger.VaultSnapsh
 		}
 	}
 
+	loadContributionCaps(t, db, snap.ContributionCaps)
+
 	for _, s := range snap.AccountRateSchedules {
 		if _, err := db.ExecContext(
 			ctx,
@@ -558,5 +562,32 @@ func TestExportBundleFullSQLiteRoundTrip(t *testing.T) {
 			origSnap,
 			restoredSnap,
 		)
+	}
+}
+
+func seedContributionCap(t *testing.T, repo *sqlite.Repository, accountID string) {
+	t.Helper()
+
+	if _, err := repo.SaveContributionCap(t.Context(), domain.ContributionCap{
+		Year: 2026, Label: "HSA", AccountID: accountID, AnnualCap: 430_000,
+	}, "annual cap"); err != nil {
+		t.Fatalf("SaveContributionCap: %v", err)
+	}
+}
+
+func loadContributionCaps(t *testing.T, db *sql.DB, caps []domain.ContributionCap) {
+	t.Helper()
+
+	for _, limitConfig := range caps {
+		if _, err := db.ExecContext(
+			t.Context(),
+			"INSERT INTO contribution_caps (year, label, account_id, annual_cap_cents) VALUES (?, ?, ?, ?)",
+			limitConfig.Year,
+			limitConfig.Label,
+			limitConfig.AccountID,
+			limitConfig.AnnualCap,
+		); err != nil {
+			t.Fatalf("insert contribution cap: %v", err)
+		}
 	}
 }

@@ -12,18 +12,11 @@ import (
 func TestProfileMigrationPreservesLegacyArtifact(t *testing.T) {
 	t.Parallel()
 
-	legacyMigrations := make(fstest.MapFS)
-
-	for _, file := range []string{"0001_initial.sql", "0002_account_snapshot_history.sql"} {
-		name := filepath.Join("migrations", file)
-
-		source, err := os.ReadFile(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		legacyMigrations[name] = &fstest.MapFile{Data: source}
-	}
+	legacyMigrations := readLegacyMigrations(
+		t,
+		"0001_initial.sql",
+		"0002_account_snapshot_history.sql",
+	)
 
 	path := filepath.Join(t.TempDir(), "vault.db")
 
@@ -77,4 +70,23 @@ func verifyUpgradedProfile(t *testing.T, path string) {
 	if err != nil || string(raw) != "Date,Amt" || profile != "" {
 		t.Fatalf("legacy artifact bytes=%q profile=%q error=%v", raw, profile, err)
 	}
+}
+
+func readLegacyMigrations(t *testing.T, files ...string) fstest.MapFS {
+	t.Helper()
+
+	legacyMigrations := make(fstest.MapFS)
+
+	for _, file := range files {
+		name := filepath.Join("migrations", file)
+
+		source, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		legacyMigrations[name] = &fstest.MapFile{Data: source}
+	}
+
+	return legacyMigrations
 }
