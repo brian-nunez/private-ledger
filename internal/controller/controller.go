@@ -113,6 +113,16 @@ const (
 // ErrBackupInvalid aliases sqlitevault.ErrCorruptVault for CLI exit-code mapping.
 var ErrBackupInvalid = sqlitevault.ErrCorruptVault
 
+// NewCSVDecoderFromJSON validates a CSV mapping profile and configures its decoder.
+func NewCSVDecoderFromJSON(raw []byte) (adaptors.Decoder, error) {
+	decoder, err := (&csvadaptor.Decoder{}).WithProfileJSON(string(raw))
+	if err != nil {
+		return nil, fmt.Errorf("configure csv decoder: %w", err)
+	}
+
+	return decoder, nil
+}
+
 // ParseCSVProfile parses and validates a strict CSV mapping profile JSON document.
 func ParseCSVProfile(raw []byte) (CSVProfile, error) {
 	prof, err := csvadaptor.ParseProfile(raw)

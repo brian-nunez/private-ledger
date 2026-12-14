@@ -24,7 +24,11 @@ const (
 )
 
 func runVerify(ctx context.Context, format string, args []string, stdout io.Writer) error {
-	parsed, err := parseCommandArgs(args, map[string]bool{flagVault: true}, nil)
+	parsed, err := parseCommandArgs(
+		args,
+		map[string]bool{flagVault: true, flagInputFormat: true, flagProfile: true},
+		nil,
+	)
 	if err != nil {
 		return err
 	}
@@ -39,14 +43,14 @@ func runVerify(ctx context.Context, format string, args []string, stdout io.Writ
 		return err
 	}
 
-	ctrl, err := openController(ctx, vaultPath)
+	ctrl, inputFormat, err := resolveInputFormatAndController(ctx, vaultPath, parsed)
 	if err != nil {
 		return err
 	}
 
 	defer func() { _ = ctrl.Close() }()
 
-	res, err := ctrl.Verify(ctx, raw, filepath.Base(filePath))
+	res, err := ctrl.VerifyFormat(ctx, inputFormat, raw, filepath.Base(filePath))
 	if err != nil {
 		return fmt.Errorf("verify command: %w", err)
 	}
@@ -71,7 +75,11 @@ func runVerify(ctx context.Context, format string, args []string, stdout io.Writ
 }
 
 func runImport(ctx context.Context, format string, args []string, stdout io.Writer) error {
-	parsed, err := parseCommandArgs(args, map[string]bool{flagVault: true}, nil)
+	parsed, err := parseCommandArgs(
+		args,
+		map[string]bool{flagVault: true, flagInputFormat: true, flagProfile: true},
+		nil,
+	)
 	if err != nil {
 		return err
 	}
@@ -86,14 +94,14 @@ func runImport(ctx context.Context, format string, args []string, stdout io.Writ
 		return err
 	}
 
-	ctrl, err := openController(ctx, vaultPath)
+	ctrl, inputFormat, err := resolveInputFormatAndController(ctx, vaultPath, parsed)
 	if err != nil {
 		return err
 	}
 
 	defer func() { _ = ctrl.Close() }()
 
-	res, importErr := ctrl.Import(ctx, raw, filepath.Base(filePath))
+	res, importErr := ctrl.ImportFormat(ctx, inputFormat, raw, filepath.Base(filePath))
 	if format == formatJSON {
 		if importErr != nil {
 			return fmt.Errorf("import command: %w", importErr)
@@ -162,7 +170,7 @@ func runTransactions(ctx context.Context, format string, args []string, stdout i
 		map[string]bool{
 			flagVault:        true,
 			"account":        true,
-			"batch":          true,
+			flagBatch:        true,
 			"from":           true,
 			"to":             true,
 			"bucket":         true,
@@ -220,7 +228,7 @@ func parseTransactionFilterFlags(parsed *parsedArgs) (ledger.TransactionFilter, 
 
 	return ledger.TransactionFilter{
 		AccountID:       parsed.optionalValue("account"),
-		BatchID:         parsed.optionalValue("batch"),
+		BatchID:         parsed.optionalValue(flagBatch),
 		DateFrom:        dateFrom,
 		DateTo:          dateTo,
 		BucketID:        parsed.optionalValue("bucket"),
@@ -305,11 +313,11 @@ func runEdit(ctx context.Context, format string, args []string, stdout io.Writer
 	parsed, err := parseCommandArgs(
 		args,
 		map[string]bool{
-			flagVault: true,
-			"tx":      true,
-			"field":   true,
-			"value":   true,
-			"reason":  true,
+			flagVault:  true,
+			"tx":       true,
+			"field":    true,
+			"value":    true,
+			flagReason: true,
 		},
 		nil,
 	)
@@ -333,7 +341,7 @@ func runEdit(ctx context.Context, format string, args []string, stdout io.Writer
 
 	defer func() { _ = ctrl.Close() }()
 
-	event, err := ctrl.EditTransaction(ctx, txID, field, value, parsed.optionalValue("reason"))
+	event, err := ctrl.EditTransaction(ctx, txID, field, value, parsed.optionalValue(flagReason))
 	if err != nil {
 		return fmt.Errorf("edit transaction: %w", err)
 	}
@@ -360,7 +368,7 @@ func runEdit(ctx context.Context, format string, args []string, stdout io.Writer
 func runRollback(ctx context.Context, format string, args []string, stdout io.Writer) error {
 	parsed, err := parseCommandArgs(
 		args,
-		map[string]bool{flagVault: true, "batch": true},
+		map[string]bool{flagVault: true, flagBatch: true},
 		map[string]bool{"force": true},
 	)
 	if err != nil {
@@ -376,7 +384,7 @@ func runRollback(ctx context.Context, format string, args []string, stdout io.Wr
 		return err
 	}
 
-	batchID, err := parsed.requireValue("batch")
+	batchID, err := parsed.requireValue(flagBatch)
 	if err != nil {
 		return err
 	}

@@ -86,7 +86,8 @@ func isConflictError(err error) bool {
 }
 
 func isVerificationError(err error) bool {
-	return errors.Is(err, domain.ErrVerificationFailed) ||
+	return errors.Is(err, controller.ErrBackupInvalid) ||
+		errors.Is(err, domain.ErrVerificationFailed) ||
 		errors.Is(err, domain.ErrInvalidMoney) ||
 		errors.Is(err, domain.ErrInvalidDate) ||
 		errors.Is(err, domain.ErrInvalidRate) ||
@@ -101,10 +102,13 @@ func extractGlobalFormat(args []string) (string, []string, error) {
 	format := formatTable
 	rest := make([]string, 0, len(args))
 
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
+	for len(args) > 0 {
+		arg := args[0]
+		args = args[1:]
+
 		if arg == "--" {
-			rest = append(rest, args[i:]...)
+			rest = append(rest, arg)
+			rest = append(rest, args...)
 
 			break
 		}
@@ -116,12 +120,12 @@ func extractGlobalFormat(args []string) (string, []string, error) {
 		}
 
 		if arg == "--format" {
-			if i+1 >= len(args) {
+			if len(args) == 0 {
 				return "", nil, fmt.Errorf("--format: %w", errMissingValue)
 			}
 
-			i++
-			format = args[i]
+			format = args[0]
+			args = args[1:]
 
 			continue
 		}

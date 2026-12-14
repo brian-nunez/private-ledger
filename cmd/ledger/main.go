@@ -97,22 +97,45 @@ func dispatch(
 	args []string,
 	stdout io.Writer,
 ) error {
-	switch cmd {
-	case "verify":
-		return runVerify(ctx, format, args, stdout)
-	case "import":
-		return runImport(ctx, format, args, stdout)
-	case "batches":
-		return runBatches(ctx, format, args, stdout)
-	case "transactions":
-		return runTransactions(ctx, format, args, stdout)
-	case "edit":
-		return runEdit(ctx, format, args, stdout)
-	case "rollback":
-		return runRollback(ctx, format, args, stdout)
-	default:
+	handler, ok := commandHandlers[cmd]
+	if !ok {
 		return fmt.Errorf("%q: %w", cmd, errUnknownCommand)
 	}
+
+	return handler(ctx, format, args, stdout)
+}
+
+const (
+	flagOut         = "out"
+	flagBatch       = "batch"
+	flagReason      = "reason"
+	commandAccounts = "accounts"
+	commandAudit    = "audit"
+)
+
+var commandHandlers = map[string]func(context.Context, string, []string, io.Writer) error{
+	"verify":         runVerify,
+	"import":         runImport,
+	"batches":        runBatches,
+	"transactions":   runTransactions,
+	"edit":           runEdit,
+	"rollback":       runRollback,
+	"backup":         runBackup,
+	"restore":        runRestore,
+	"check":          runCheck,
+	"replay-verify":  runReplayVerify,
+	"diff":           runDiff,
+	"stage":          runStage,
+	"commit":         runCommit,
+	"reject":         runReject,
+	"export":         runExport,
+	commandAccounts:  runAccounts,
+	"pay-stubs":      runPayStubs,
+	"reset-override": runResetOverride,
+	"rules":          runRules,
+	"taxonomy":       runTaxonomy,
+	"income":         runIncome,
+	commandAudit:     runAudit,
 }
 
 func writeUsage(w io.Writer) error {
@@ -126,6 +149,28 @@ commands:
                               [--bucket <id>] [--flow-type <id>] [--overridden-only] [--search <text>]
   edit         --vault <path> --tx <id> --field <field> --value <val> [--reason <text>]
   rollback     --vault <path> --batch <id> [--force]
+  backup       --vault <path> --out <new-file>
+  restore      --vault <path> --from <backup> [--backup-dir <dir>]
+  check        --vault <path>
+  replay-verify --vault <path>
+  diff         --vault <path> <file>
+  stage        --vault <path> <file>
+  commit       --vault <path> --batch <id>
+  reject       --vault <path> --batch <id> [--reason <text>]
+  export       --vault <path> --kind <kind> [--output-format json|ndjson|csv] [--out <new-file>]
+  accounts     --vault <path>
+  pay-stubs    --vault <path> [--year <year>] [--month <month>] [--batch <id>]
+  reset-override --vault <path> --entity transaction|pay_stub --id <id> --field <field> [--reason <text>]
+  rules        --vault <path> [--apply]
+  taxonomy     --vault <path>
+  income       --vault <path> --year <year> [--apply-baseline]
+  audit        --vault <path> [--entity-type <type>] [--entity-id <id>]
+
+Export kinds are bundle, transactions, accounts, pay-stubs, statements, batches, and audit.
+Bundles use JSON only and accept --include-raw to include original artifacts.
+
+Close all clients before restoring a vault and keep it offline until restore completes.
+verify, import, diff and stage accept --input-format csv --profile <file>.
 `
 
 	if _, err := io.WriteString(w, usage); err != nil {
