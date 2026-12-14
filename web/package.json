@@ -1,0 +1,13 @@
+{
+  "name": "private-ledger-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "mkdir -p dist && go run github.com/a-h/templ/cmd/templ@v0.3.1020 generate && go run . > dist/index.html && tailwindcss -i styles.css -o dist/app.css --minify && cp static/*.js dist/",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "4.3.5",
+    "tailwindcss": "4.3.5"
+  }
+}

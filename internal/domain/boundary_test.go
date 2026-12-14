@@ -125,6 +125,7 @@ func allowedPackageImports() map[string][]string {
 		},
 		"internal/httpapi": {"internal/controller", "internal/domain", "internal/ledger"},
 
+		"web": {},
 		"cmd/ledger": {
 			"internal/httpapi",
 			"internal/controller",

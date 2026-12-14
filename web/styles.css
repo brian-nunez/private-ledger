@@ -1,0 +1,40 @@
+@import "tailwindcss" source(none);
+@source "./shell.templ";
+@source "./static";
+
+:root {
+  --canvas: #f6f4ee;
+  --paper: #fff;
+  --ink: #133c35;
+  --accent: #c29d47;
+  --subtle: #59635a;
+  --border: #dedad0;
+  color: var(--ink);
+  background: var(--canvas);
+  font-family: system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+body { margin: 0; }
+h1, h2, h3, .brand { font-family: Georgia, serif; font-weight: 500; }
+h1 { margin: 0 0 1rem; font-size: clamp(2rem, 4vw, 3rem); line-height: 1.08; }
+h2 { font-size: 1.5rem; }
+a, button { -webkit-tap-highlight-color: transparent; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
+.topbar { background: var(--paper); border-bottom: 1px solid var(--border); }
+.brand { font-size: 1.45rem; white-space: nowrap; text-decoration: none; }
+.navigation a { color: var(--subtle); font-size: 0.875rem; text-decoration: none; padding-block: .25rem; }
+.navigation a[aria-current="page"] { color: var(--ink); box-shadow: 0 2px var(--accent); }
+.health { font-size: .78rem; color: var(--subtle); white-space: nowrap; }
+.health[data-state="healthy"] { color: #185a49; }
+.health[data-state="unhealthy"], .connection-error { color: #8a3028; }
+.connection-error { border: 1px solid #ddaa9e; background: #fff5f2; margin-bottom: 1rem; padding: .75rem 1rem; }
+.ledger-button { padding: .45rem .8rem; border: 1px solid var(--border); border-radius: .3rem; background: var(--paper); color: var(--ink); cursor: pointer; font-size: .875rem; }
+.ledger-button[aria-pressed="true"] { border-color: var(--accent); }
+.primary-button { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.surface { background: var(--paper); border: 1px solid var(--border); border-radius: .4rem; padding: 1.25rem; }
+.dialog { width: min(40rem, calc(100vw - 2rem)); margin: auto; }
+.dialog::backdrop { background: #18271e66; }
+.skip-link { position: absolute; z-index: 2; left: 1rem; top: -4rem; background: var(--paper); padding: .5rem; }
+.skip-link:focus { top: 1rem; }
+[hidden] { display: none !important; }

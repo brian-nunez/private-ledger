@@ -147,7 +147,7 @@ test-fuzz: fuzz-coverage
 	echo "Ran $$count fuzz targets"
 
 test-mutation: tools
-	@"$(GREMLINS)" unleash --threshold-efficacy="$$MUTATION_EFFICACY_THRESHOLD" \
+	@"$(GREMLINS)" unleash ./cmd ./internal --threshold-efficacy="$$MUTATION_EFFICACY_THRESHOLD" \
 		--threshold-mcover="$$MUTATION_COVERAGE_THRESHOLD" \
 		--fail-on=timed-out,errored --output-statuses=lctre
 
