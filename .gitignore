@@ -33,3 +33,4 @@ coverage.txt
 *.db-wal
 *.db-shm
 *.bak.*.db
+*.db.lock

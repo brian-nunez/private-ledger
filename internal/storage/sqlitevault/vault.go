@@ -35,6 +35,7 @@ type Vault struct {
 	busyTimeoutMs int
 	migrationsFS  fs.FS
 	migrationsDir string
+	lock          *os.File
 	db            *sql.DB
 }
 
@@ -132,6 +133,7 @@ func (b *VaultBuilder) Build() (*Vault, error) {
 		busyTimeoutMs: b.busyTimeoutMs,
 		migrationsFS:  b.migrationsFS,
 		migrationsDir: b.migrationsDir,
+		lock:          nil,
 		db:            nil,
 	}, nil
 }
@@ -153,6 +155,20 @@ func (v *Vault) Open(ctx context.Context) error {
 	baseConnector, err := sqlite.NewConnector(v.path)
 	if err != nil {
 		return fmt.Errorf("create sqlite connector: %w", err)
+	}
+
+	if !isMemoryPath(v.path) {
+		v.lock, err = acquireVaultLock(v.path, false)
+		if err != nil {
+			return err
+		}
+
+		defer func() {
+			if v.db == nil {
+				releaseVaultLock(v.lock)
+				v.lock = nil
+			}
+		}()
 	}
 
 	connector := &pragmaConnector{
@@ -187,6 +203,8 @@ func (v *Vault) Close() error {
 	}
 
 	err := v.db.Close()
+	releaseVaultLock(v.lock)
+	v.lock = nil
 	v.db = nil
 
 	if err != nil {

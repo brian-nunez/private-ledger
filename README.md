@@ -37,3 +37,14 @@ The listener inside the image uses `--addr 0.0.0.0:8420`. Keep the published add
 See [docs/product-overview.md](docs/product-overview.md) for the full product overview and UX/domain decisions captured during the initial prototype spike.
 
 The interactive throwaway UX prototype is preserved on the `spike/ux-prototype` branch (`prototype/index.html`) as a visual reference while keeping `main` clean for production architecture.
+
+## Restore a vault offline
+
+Stop all clients, including the web server, before restoring. Use the same paths for every client. Keep both directories writable and keep the sibling `.lock` files in place. PrivateLedger locks both paths until replacement finishes. A remaining lock file is normal after shutdown. Older clients, external SQLite tools and alternate hard links do not participate in this protocol.
+
+```sh
+ledger restore --from /backups/monthly.db --vault /data/ledger.db
+ledger check --vault /data/ledger.db
+```
+
+If restore refuses a lock or SQLite sidecar, leave the files intact. Close the owning client cleanly before retrying. Keep the pre-restore safety copy until you have checked the restored data.
