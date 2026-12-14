@@ -80,7 +80,11 @@ func ValidatePayStubAmounts(a PayStubAmounts) error {
 		)
 	}
 
-	expectedNet := a.Gross - a.PreTax - a.Fed - a.State - a.SS - a.Med
+	expectedNet, fits := domain.NetMoney(a.Gross, a.PreTax, a.Fed, a.State, a.SS, a.Med)
+	if !fits {
+		return fmt.Errorf("pay stub net exceeds integer range: %w", domain.ErrVerificationFailed)
+	}
+
 	if expectedNet != a.Net {
 		return fmt.Errorf(
 			"pay stub math mismatch: expected net %s != %s: %w",

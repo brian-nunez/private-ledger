@@ -3,6 +3,7 @@ package ledger_test
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"sync"
 	"testing"
@@ -1030,5 +1031,19 @@ func TestServiceTaxonomyAndRulesErrors(t *testing.T) {
 		boom,
 	) {
 		t.Errorf("CreateRuleFromTransaction: %v", err)
+	}
+}
+
+func TestValidatePayStubAmountsRejectsNetOutsideIntegerRange(t *testing.T) {
+	t.Parallel()
+
+	amounts := ledger.PayStubAmounts{PreTax: math.MaxInt64, Fed: math.MaxInt64, Net: 2}
+	if err := ledger.ValidatePayStubAmounts(
+		amounts,
+	); !errors.Is(
+		err,
+		domain.ErrVerificationFailed,
+	) {
+		t.Fatalf("overflowing net accepted: %v", err)
 	}
 }

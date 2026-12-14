@@ -3,6 +3,7 @@ package verify_test
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 
 	"github.com/brian-nunez/private-ledger/internal/domain"
@@ -1074,5 +1075,30 @@ func TestEvaluatePayStubsOASDIReaderErrorsAndNoBaseline(t *testing.T) {
 
 	if _, evalErr := verify.Evaluate(t.Context(), payload, r2); evalErr == nil {
 		t.Fatal("expected YTDActualPayStubGross error")
+	}
+}
+
+func TestEvaluatePayStubRejectsNetOutsideIntegerRange(t *testing.T) {
+	t.Parallel()
+
+	payload := &schema.ImportPayload{
+		SchemaVersion: 1,
+		PayloadType:   domain.PayloadTypePayStubs,
+		Source:        "fixture",
+		PayStubs: &schema.PayStubsPayload{Records: []schema.PayStubRecord{{
+			PayDate:    mustDate(t, "2026-11-28"),
+			Source:     "Employer",
+			StubType:   domain.StubTypePaycheck,
+			Status:     domain.StubStatusActual,
+			PreTax:     math.MaxInt64,
+			FederalTax: math.MaxInt64,
+			Net:        2,
+		}}},
+	}
+
+	report, err := verify.Evaluate(t.Context(), payload, newStubReader())
+	if err != nil || len(report.Errors) != 1 ||
+		report.Errors[0].Code != verify.CodePayStubMathMismatch {
+		t.Fatalf("overflow report=%+v, %v", report, err)
 	}
 }

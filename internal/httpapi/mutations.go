@@ -69,6 +69,8 @@ func (s server) registerMutations(mux *http.ServeMux) {
 		}))
 	mux.HandleFunc("POST "+apiBase+"accounts", saveEntity(http.StatusCreated, c.CreateAccount))
 
+	s.registerDataEditor(mux)
+
 	s.registerTaxonomyMutations(mux)
 	s.registerIncomeMutations(mux)
 

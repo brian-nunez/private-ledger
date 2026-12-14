@@ -2,12 +2,15 @@ import { api } from './api.js';
 import { createPrivacy } from './privacy.js';
 import { renderOverview } from './overview.js';
 import { renderIncome } from './income.js';
+import { mountImportDialog } from './import-dialog.js';
+import { mountDataEditor } from './data-editor.js';
 
 export const privacy = createPrivacy(globalThis.localStorage, () => document.querySelectorAll('[data-money]'));
 const privacyButton = document.querySelector('#privacy');
 const errorBox = document.querySelector('#connection-error');
 const healthBadge = document.querySelector('#vault-health');
 const sections = ['overview', 'income', 'data'];
+let refreshData;
 
 export function showError(error) {
   errorBox.textContent = 'Vault connection: ' + error.message;
@@ -45,19 +48,31 @@ function navigate() {
     else link.removeAttribute('aria-current');
   }
   document.dispatchEvent(new CustomEvent('ledger:navigate', { detail: active }));
-  const render = { overview: renderOverview, income: renderIncome }[active];
-  if (render) {
-    const content = document.getElementById(active + '-content');
-    const loading = active === 'overview' ? render(content, showError) : render(content, new Date().getFullYear(), showError);
-    void loading.catch(showError);
+  if (active === 'data') {
+    refreshData ??= mountDataEditor(document.getElementById('data-content'));
+    return;
   }
+
+  const content = document.getElementById(active + '-content');
+  const loading = active === 'overview'
+    ? renderOverview(content, showError)
+    : renderIncome(content, new Date().getFullYear(), showError);
+
+  void loading.catch(showError);
 }
 
 privacyButton.addEventListener('click', () => {
   privacy.set(!privacy.hidden);
   updatePrivacyButton();
+  for (const input of document.querySelectorAll('[data-money-input]')) input.type = privacy.hidden ? 'password' : 'text';
   document.dispatchEvent(new Event('ledger:privacy'));
 });
+mountImportDialog(document.querySelector('#import-content'), () => {
+  if (!document.getElementById('data').hidden && refreshData) void refreshData();
+  else navigate();
+  void refreshHealth();
+});
+document.addEventListener('ledger:changed', () => { void refreshHealth(); });
 document.querySelector('#import-trigger').addEventListener('click', () => {
   document.querySelector('#import-dialog').showModal();
 });
