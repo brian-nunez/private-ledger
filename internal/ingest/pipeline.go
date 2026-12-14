@@ -388,6 +388,14 @@ func (p *Pipeline) Commit(ctx context.Context, batchID string) (*CommitResult, e
 		return nil, err
 	}
 
+	if artifact.SHA256 != batchRec.ArtifactSHA256 {
+		return nil, fmt.Errorf(
+			"batch %q artifact mismatch: %w",
+			batchID,
+			domain.ErrVerificationFailed,
+		)
+	}
+
 	payload, err := p.decodeArtifact(artifact)
 	if err != nil {
 		return nil, err
@@ -540,6 +548,14 @@ func (p *Pipeline) decode(
 }
 
 func (p *Pipeline) decodeArtifact(artifact domain.RawArtifact) (*schema.ImportPayload, error) {
+	if domain.SHA256Hex(artifact.RawBytes) != artifact.SHA256 {
+		return nil, fmt.Errorf(
+			"artifact %q checksum mismatch: %w",
+			artifact.SHA256,
+			domain.ErrVerificationFailed,
+		)
+	}
+
 	configured, ok := p.decoders[strings.TrimSpace(artifact.SourceFormat)].(adaptors.ProfiledDecoder)
 	if !ok {
 		return p.decode(artifact.SourceFormat, artifact.RawBytes, artifact.OriginalFilename)
