@@ -491,19 +491,17 @@ func TestRestorePropagationErrorBranches(t *testing.T) {
 		t.Fatal("expected Restore error when safety copy fails")
 	}
 
-	if err = os.Chmod(roDir, dirPerms); err != nil {
-		t.Fatal(err)
-	}
-
-	if err = os.WriteFile(filepath.Join(roDir, "new.db.lock"), nil, filePerms); err != nil {
-		t.Fatal(err)
-	}
-
-	if err = os.Chmod(roDir, 0o500); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err = Restore(t.Context(), srcPath, filepath.Join(roDir, "new.db"), ""); err == nil {
+	if _, err = restoreLocked(
+		t.Context(),
+		srcPath,
+		filepath.Join(roDir, "new.db"),
+		"",
+		embeddedMigrations,
+		defaultMigrationsDir,
+	); err != nil &&
+		!errors.Is(err, os.ErrPermission) {
+		t.Fatalf("unexpected replacement error: %v", err)
+	} else if err == nil {
 		t.Fatal("expected Restore error when replaceFileAtomically fails")
 	}
 
