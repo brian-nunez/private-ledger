@@ -83,3 +83,54 @@ func TestReadVaultSnapshotDroppedTables(t *testing.T) {
 		})
 	}
 }
+
+func TestReadOverviewSnapshotIncludesOnlyCommittedChanges(t *testing.T) {
+	t.Parallel()
+
+	v, repo := openInternalSnapshotRepo(t)
+
+	ctx := t.Context()
+	if _, err := v.DB().ExecContext(ctx, `
+INSERT INTO accounts (id, institution, name, account_group, tax_bucket, rate_type, created_at, updated_at)
+VALUES ('acct', 'Bank', 'Checking', 'cash', 'taxable', 'apy', '', '');
+INSERT INTO raw_artifacts (sha256, source_format, schema_version, original_filename, raw_bytes, created_at)
+VALUES ('source', 'json_v1', 1, 'in.json', X'7B7D', '');
+INSERT INTO import_batches (id, state, source_format, schema_version, artifact_sha256, created_at)
+VALUES ('live', 'committed', 'json_v1', 1, 'source', ''),
+       ('rolled-back', 'rolled_back', 'json_v1', 1, 'source', '');
+INSERT INTO account_snapshot_changes (id, batch_id, account_id, action, new_balance_cents, created_at)
+VALUES ('change', 'live', 'acct', 'created', 13100, ''),
+       ('discarded', 'rolled-back', 'acct', 'updated', 22300, '');
+`); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := repo.ReadOverviewSnapshot(ctx)
+	if err != nil || len(out.SnapshotBalances) != 1 || out.SnapshotBalances[0].Balance != 13100 {
+		t.Fatalf("overview changes=%+v, %v", out.SnapshotBalances, err)
+	}
+
+	if _, err = scanSnapshotBalance(v.DB().QueryRowContext(ctx, "SELECT 1")); err == nil {
+		t.Fatal("short snapshot row was accepted")
+	}
+
+	assertOverviewReadFailure(t, repo, "DROP TABLE account_snapshot_changes")
+	assertOverviewReadFailure(t, repo, "DROP TABLE accounts")
+}
+
+func assertOverviewReadFailure(t *testing.T, repo *Repository, fixture string) {
+	t.Helper()
+
+	db, err := repo.db()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err = db.ExecContext(t.Context(), fixture); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err = repo.ReadOverviewSnapshot(t.Context()); err == nil {
+		t.Fatalf("read succeeded after %s", fixture)
+	}
+}

@@ -392,3 +392,23 @@ var (
 	// ErrInvalidConfig indicates a missing dependency on ServiceBuilder.
 	ErrInvalidConfig = errors.New("invalid ledger service configuration")
 )
+
+// SnapshotBalance pairs a committed snapshot change with its original artifact.
+type SnapshotBalance struct {
+	AccountID string
+	BatchID   string
+	Balance   domain.Money
+	Raw       []byte
+}
+
+// OverviewSnapshot holds the canonical rows and snapshot changes read together.
+type OverviewSnapshot struct {
+	VaultSnapshot
+
+	SnapshotBalances []SnapshotBalance
+}
+
+// OverviewReader reads a consistent view of records needed by overview analytics.
+type OverviewReader interface {
+	ReadOverviewSnapshot(ctx context.Context) (OverviewSnapshot, error)
+}

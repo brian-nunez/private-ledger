@@ -19,21 +19,27 @@ func (r *Repository) ReadVaultSnapshot(
 	var snap ledger.VaultSnapshot
 
 	err := r.withTx(ctx, "read vault snapshot", func(ctx context.Context, tx *sql.Tx) error {
-		if err := readCoreSnapshotTx(ctx, tx, &snap); err != nil {
-			return err
-		}
-
-		if err := readIncomeAndTaxonomySnapshotTx(ctx, tx, &snap); err != nil {
-			return err
-		}
-
-		return readAuditAndArtifactSnapshotTx(ctx, tx, includeRawArtifacts, &snap)
+		return readVaultSnapshotTx(ctx, tx, includeRawArtifacts, &snap)
 	})
 	if err != nil {
 		return ledger.VaultSnapshot{}, err
 	}
 
 	return snap, nil
+}
+
+func readVaultSnapshotTx(
+	ctx context.Context, tx *sql.Tx, includeRawArtifacts bool, snap *ledger.VaultSnapshot,
+) error {
+	if err := readCoreSnapshotTx(ctx, tx, snap); err != nil {
+		return err
+	}
+
+	if err := readIncomeAndTaxonomySnapshotTx(ctx, tx, snap); err != nil {
+		return err
+	}
+
+	return readAuditAndArtifactSnapshotTx(ctx, tx, includeRawArtifacts, snap)
 }
 
 func readCoreSnapshotTx(

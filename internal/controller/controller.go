@@ -43,12 +43,14 @@ type vaultHandle interface {
 // Controller coordinates ingestion and canonical ledger operations over a
 // single opened SQLite vault.
 type Controller struct {
-	vault          vaultHandle
-	pipeline       *ingest.Pipeline
-	ledger         *ledger.Service
-	auditObservers []ledger.AuditObserver
-	extraDecoders  []adaptors.Decoder
-	strictJSON     bool
+	vault           vaultHandle
+	pipeline        *ingest.Pipeline
+	ledger          *ledger.Service
+	overviewReader  ledger.OverviewReader
+	snapshotDecoder adaptors.Decoder
+	auditObservers  []ledger.AuditObserver
+	extraDecoders   []adaptors.Decoder
+	strictJSON      bool
 }
 
 // BackupResult aliases sqlitevault.BackupResult for thin entry points.
@@ -300,12 +302,14 @@ func (b *Builder) wireController(
 	}
 
 	return &Controller{
-		vault:          vault,
-		pipeline:       pipeline,
-		ledger:         svc,
-		auditObservers: auditObservers,
-		extraDecoders:  slices.Clone(b.extraDecoders),
-		strictJSON:     b.strictJSON,
+		vault:           vault,
+		pipeline:        pipeline,
+		ledger:          svc,
+		overviewReader:  repo,
+		snapshotDecoder: decoder,
+		auditObservers:  auditObservers,
+		extraDecoders:   slices.Clone(b.extraDecoders),
+		strictJSON:      b.strictJSON,
 	}, nil
 }
 
