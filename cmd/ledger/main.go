@@ -114,6 +114,7 @@ const (
 )
 
 var commandHandlers = map[string]func(context.Context, string, []string, io.Writer) error{
+	"analytics":      runAnalytics,
 	"verify":         runVerify,
 	"import":         runImport,
 	"batches":        runBatches,
@@ -158,6 +159,9 @@ commands:
   commit       --vault <path> --batch <id>
   reject       --vault <path> --batch <id> [--reason <text>]
   export       --vault <path> --kind <kind> [--output-format json|ndjson|csv] [--out <new-file>]
+  analytics    overview|cashflow --vault <path> [--months <count>]
+  analytics    income --vault <path> [--year <year>]
+  analytics    projections --vault <path> [--year <year>] [--month <month>] [--years <count>]
   accounts     --vault <path>
   pay-stubs    --vault <path> [--year <year>] [--month <month>] [--batch <id>]
   reset-override --vault <path> --entity transaction|pay_stub --id <id> --field <field> [--reason <text>]
