@@ -541,6 +541,7 @@ func TestExportBundleFullSQLiteRoundTrip(t *testing.T) {
 	srcVault, srcRepo := openExportTestVault(t)
 	seedFullVault(t, srcRepo)
 	seedOverrides(t, srcRepo)
+	seedHistory(t, srcRepo)
 
 	origSnap, err := srcRepo.ReadVaultSnapshot(ctx, true)
 	if err != nil {

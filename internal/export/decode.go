@@ -71,10 +71,20 @@ func (p *parseAcc) checkEnum(valid bool, kind, val string) {
 }
 
 func bundleV1ToSnapshot(b BundleV1) (ledger.VaultSnapshot, error) {
+	for _, a := range b.RawArtifacts {
+		if domain.SHA256Hex(a.RawBytes) != a.SHA256 {
+			return ledger.VaultSnapshot{}, fmt.Errorf(
+				"raw artifact %q checksum mismatch: %w",
+				a.SHA256,
+				ErrInvalidBundle,
+			)
+		}
+	}
+
 	p := &parseAcc{err: nil}
 
 	snap := ledger.VaultSnapshot{
-		AccountSnapshotChanges: nil,
+		AccountSnapshotChanges: snapshotChangesFromDTO(b.AccountSnapshotChanges, p),
 		Accounts:               accountsFromDTO(b.Accounts, p),
 		ContributionCaps:       contributionCapsFromDTO(b.ContributionCaps, p),
 		AccountRateSchedules:   rateSchedulesFromDTO(b.AccountRateSchedules, p),

@@ -166,3 +166,48 @@ func TestEncodeDeterministicByteForByte(t *testing.T) {
 		t.Fatal("consecutive exports were not byte-for-byte identical")
 	}
 }
+
+func TestDecodeRejectsChangedRawBytes(t *testing.T) {
+	t.Parallel()
+
+	const altered = `{"schema_version":1,"raw_artifacts":[{"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","raw_bytes":"YQ=="}]}`
+	if _, _, err := export.DecodeBundleV1(
+		strings.NewReader(altered),
+	); !errors.Is(
+		err,
+		export.ErrInvalidBundle,
+	) {
+		t.Fatalf("changed raw bytes: %v", err)
+	}
+}
+
+func TestOlderBundleWithoutSnapshotChanges(t *testing.T) {
+	t.Parallel()
+
+	const legacy = `{"schema_version":1,"accounts":[],"raw_artifacts":[{"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","raw_bytes":""}]}`
+
+	_, snap, err := export.DecodeBundleV1(strings.NewReader(legacy))
+	if err != nil || len(snap.AccountSnapshotChanges) != 0 || len(snap.RawArtifacts) != 1 {
+		t.Fatalf("legacy decode: %+v, %v", snap, err)
+	}
+}
+
+func TestInvalidSnapshotHistory(t *testing.T) {
+	t.Parallel()
+
+	for _, row := range []string{
+		`{"action":"unknown","new_balance":"1.00"}`,
+		`{"action":"updated","new_balance":"1.00","prev_fee_pct":"invalid"}`,
+		`{"action":"created","new_balance":1.00}`,
+	} {
+		raw := `{"schema_version":1,"account_snapshot_changes":[` + row + `]}`
+		if _, _, err := export.DecodeBundleV1(
+			strings.NewReader(raw),
+		); !errors.Is(
+			err,
+			export.ErrInvalidBundle,
+		) {
+			t.Fatalf("invalid history %s: %v", row, err)
+		}
+	}
+}

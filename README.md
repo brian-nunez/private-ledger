@@ -48,3 +48,9 @@ ledger check --vault /data/ledger.db
 ```
 
 If restore refuses a lock or SQLite sidecar, leave the files intact. Close the owning client cleanly before retrying. Keep the pre-restore safety copy until you have checked the restored data.
+
+## Export compatibility
+
+Version 1 JSON bundles now include `account_snapshot_changes` so reconstruction can preserve historical balances and rollback state. Update strict readers before loading new bundles. Older bundles remain readable, but missing history cannot be recovered from them. Re-export from the original vault to include it.
+
+Use `--include-raw` with a bundle export to include source bytes. The decoder verifies each included artifact against its recorded SHA-256. This detects changed bytes, without authenticating the entire bundle. Use the SQLite backup and restore commands for operational recovery.

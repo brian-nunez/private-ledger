@@ -1,11 +1,13 @@
 package export_test
 
 import (
+	"bytes"
 	"database/sql"
 	"reflect"
 	"testing"
 
 	"github.com/brian-nunez/private-ledger/internal/domain"
+	"github.com/brian-nunez/private-ledger/internal/export"
 	"github.com/brian-nunez/private-ledger/internal/ledger"
 	"github.com/brian-nunez/private-ledger/internal/ledger/adaptors/sqlite"
 )
@@ -217,11 +219,25 @@ func TestReconstructedSnapshotRetainsRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	var bundle bytes.Buffer
+	if err = export.EncodeBundleV1(
+		&bundle,
+		snap,
+		export.Options{IncludeRawArtifacts: true},
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	_, decoded, err := export.DecodeBundleV1(&bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	dst, restored := openExportTestVault(t)
-	loadSnapshotIntoFreshVault(t, dst.DB(), snap)
+	loadSnapshotIntoFreshVault(t, dst.DB(), decoded)
 	compareStoredRecords(t, src.DB(), dst.DB())
 
-	if len(snap.AccountSnapshotChanges) != 2 {
+	if len(decoded.AccountSnapshotChanges) != 2 {
 		t.Fatal("missing account history")
 	}
 
