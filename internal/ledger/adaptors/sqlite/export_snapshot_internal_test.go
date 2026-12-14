@@ -35,6 +35,10 @@ func TestReadVaultSnapshotErrorBranches(t *testing.T) {
 		t.Fatalf("ReadVaultSnapshot(true) = (%+v, %v)", snap, err)
 	}
 
+	if _, err := scanSnapshotChange(vScan.DB().QueryRowContext(ctx, "SELECT 1")); err == nil {
+		t.Fatal("accepted incomplete snapshot change")
+	}
+
 	if _, err := scanRawArtifact(vScan.DB().QueryRowContext(ctx, `SELECT 1`)); err == nil {
 		t.Fatal("expected scan error on scanRawArtifact")
 	}
@@ -47,6 +51,7 @@ func TestReadVaultSnapshotDroppedTables(t *testing.T) {
 	tables := []string{
 		"accounts",
 		"account_rate_schedules",
+		"account_snapshot_changes",
 		"contribution_caps",
 		"statements",
 		"transactions",
@@ -104,6 +109,14 @@ VALUES ('change', 'live', 'acct', 'created', 13100, ''),
        ('discarded', 'rolled-back', 'acct', 'updated', 22300, '');
 `); err != nil {
 		t.Fatal(err)
+	}
+
+	snap, err := repo.ReadVaultSnapshot(ctx, false)
+	if err != nil || len(snap.AccountSnapshotChanges) != 2 ||
+		snap.AccountSnapshotChanges[0].ID != "change" ||
+		snap.AccountSnapshotChanges[0].NewBalance != 13100 ||
+		snap.AccountSnapshotChanges[0].PreviousBalance != nil {
+		t.Fatalf("unexpected snapshot history: %+v, %v", snap.AccountSnapshotChanges, err)
 	}
 
 	out, err := repo.ReadOverviewSnapshot(ctx)

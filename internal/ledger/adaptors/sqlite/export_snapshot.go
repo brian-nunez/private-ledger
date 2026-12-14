@@ -19,7 +19,18 @@ func (r *Repository) ReadVaultSnapshot(
 	var snap ledger.VaultSnapshot
 
 	err := r.withTx(ctx, "read vault snapshot", func(ctx context.Context, tx *sql.Tx) error {
-		return readVaultSnapshotTx(ctx, tx, includeRawArtifacts, &snap)
+		if err := readVaultSnapshotTx(ctx, tx, includeRawArtifacts, &snap); err != nil {
+			return err
+		}
+
+		changes, err := readRows(ctx, tx, "account snapshot changes", `
+SELECT id, batch_id, account_id, action, prev_balance_cents, prev_annual_rate_micro_pct,
+       prev_fee_micro_pct, prev_monthly_contrib_cents, prev_rate_type, prev_account_group,
+       prev_tax_bucket, new_balance_cents, created_at
+FROM account_snapshot_changes ORDER BY id`, scanSnapshotChange)
+		snap.AccountSnapshotChanges = changes
+
+		return err
 	})
 	if err != nil {
 		return ledger.VaultSnapshot{}, err
@@ -202,4 +213,27 @@ func scanRawArtifact(s rowScanner) (domain.RawArtifact, error) {
 	}
 
 	return a, nil
+}
+
+func scanSnapshotChange(row rowScanner) (ledger.AccountSnapshotChange, error) {
+	var c ledger.AccountSnapshotChange
+	if err := row.Scan(
+		&c.ID,
+		&c.BatchID,
+		&c.AccountID,
+		&c.Action,
+		&c.PreviousBalance,
+		&c.PreviousAnnualRate,
+		&c.PreviousFee,
+		&c.PreviousMonthlyContribution,
+		&c.PreviousRateType,
+		&c.PreviousAccountGroup,
+		&c.PreviousTaxBucket,
+		&c.NewBalance,
+		&c.CreatedAt,
+	); err != nil {
+		return ledger.AccountSnapshotChange{}, fmt.Errorf("scan snapshot change: %w", err)
+	}
+
+	return c, nil
 }

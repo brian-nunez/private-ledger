@@ -261,24 +261,42 @@ type ReplayArtifactReader interface {
 	ListCommittedBatchesWithArtifacts(ctx context.Context) ([]CommittedBatchArtifact, error)
 }
 
+// AccountSnapshotChange preserves the prior state needed to reverse a snapshot.
+type AccountSnapshotChange struct {
+	ID                          string
+	BatchID                     string
+	AccountID                   string
+	Action                      string
+	PreviousBalance             *domain.Money
+	PreviousAnnualRate          *domain.MicroPct
+	PreviousFee                 *domain.MicroPct
+	PreviousMonthlyContribution *domain.Money
+	PreviousRateType            *string
+	PreviousAccountGroup        *string
+	PreviousTaxBucket           *string
+	NewBalance                  domain.Money
+	CreatedAt                   string
+}
+
 // VaultSnapshot holds a complete, deterministically ordered read-only copy of
 // every canonical table (and optionally Layer 1 raw_artifacts) for lossless export.
 type VaultSnapshot struct {
-	Accounts             []domain.Account
-	ContributionCaps     []domain.ContributionCap
-	AccountRateSchedules []domain.AccountRateSchedule
-	Statements           []domain.Statement
-	Transactions         []domain.Transaction
-	PayStubs             []domain.PayStub
-	IncomeBaselines      []domain.IncomeBaseline
-	MonthlyIncomePeriods []domain.MonthlyIncomePeriod
-	FlowTypes            []domain.FlowType
-	Buckets              []domain.Bucket
-	MerchantGroups       []domain.MerchantGroup
-	CategorizationRules  []domain.CategorizationRule
-	ImportBatches        []domain.ImportBatch
-	AuditEvents          []domain.AuditEvent
-	RawArtifacts         []domain.RawArtifact
+	AccountSnapshotChanges []AccountSnapshotChange
+	Accounts               []domain.Account
+	ContributionCaps       []domain.ContributionCap
+	AccountRateSchedules   []domain.AccountRateSchedule
+	Statements             []domain.Statement
+	Transactions           []domain.Transaction
+	PayStubs               []domain.PayStub
+	IncomeBaselines        []domain.IncomeBaseline
+	MonthlyIncomePeriods   []domain.MonthlyIncomePeriod
+	FlowTypes              []domain.FlowType
+	Buckets                []domain.Bucket
+	MerchantGroups         []domain.MerchantGroup
+	CategorizationRules    []domain.CategorizationRule
+	ImportBatches          []domain.ImportBatch
+	AuditEvents            []domain.AuditEvent
+	RawArtifacts           []domain.RawArtifact
 }
 
 // ExportSnapshotReader loads a consistent read-only VaultSnapshot for lossless export.
