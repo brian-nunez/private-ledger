@@ -217,3 +217,41 @@ func TestHTTPCSVProfilesAndBatchRejection(t *testing.T) {
 		http.StatusNotFound,
 	)
 }
+
+func TestInvalidImportReturnsOneProblem(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(httpapi.New(testHTTPController(t), httpapi.Options{}))
+	t.Cleanup(server.Close)
+
+	for _, body := range []string{
+		`{"filename":"bad.json","contents_base64":"!!"}`,
+		`{"filename":"empty.json"}`,
+		`{"filename":"ambiguous.json","contents":"a","contents_base64":"YQ=="}`,
+		`{"contents":"a"}`,
+	} {
+		out := requestHTTP(
+			t,
+			server.Client(),
+			http.MethodPost,
+			server.URL+"/api/v1/imports/stage",
+			body,
+			http.StatusBadRequest,
+		)
+
+		var problem struct {
+			Error struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+
+		if err := json.Unmarshal(
+			out,
+			&problem,
+		); err != nil || problem.Error.Code != "invalid_import" ||
+			problem.Error.Message == "" {
+			t.Fatalf("expected one invalid_import error for %s, got %s (%v)", body, out, err)
+		}
+	}
+}

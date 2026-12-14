@@ -29,13 +29,6 @@ func (s server) importHandler(operation string) http.HandlerFunc {
 
 		raw, valid := importBytes(w, input)
 		if !valid {
-			writeProblem(
-				w,
-				http.StatusBadRequest,
-				"invalid_import",
-				"filename and contents are required",
-			)
-
 			return
 		}
 
