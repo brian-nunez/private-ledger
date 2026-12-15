@@ -101,6 +101,10 @@ test('paycheck correction and baseline survive restart and income navigation', a
   await viewYear(page, '2027');
   const months = page.locator('article').filter({ hasText: 'Monthly Income' }).locator('tbody tr');
   await expect(months).toHaveCount(12);
+  const forecast = page.locator('article.forecast');
+  await expect(forecast).toContainText('0 months actual + 12 months projected');
+  await expect(forecast).toContainText('$60,000.00');
+  await expect(page.getByText('No actual income recorded.')).toBeVisible();
   await expect(months.first()).toContainText('$5,000.00');
   await expect(months.last()).toContainText('$1,200.00');
   await page.goBack({ timeout: 5000, waitUntil: 'commit' });
@@ -140,4 +144,18 @@ test('taxonomy and categorization rules affect only matching purchases', async (
   const other = bundle.transactions.find(tx => tx.raw_description.startsWith('WHOLE FOODS'));
   expect(other.amount).toBe('-184.60');
   expect(other.bucket_id).not.toBe('cafe');
+});
+
+test('mixed income shows actual and projected months separately', async ({ page, vault }, info) => {
+  await commit(page, fixture('pay_stubs'));
+  await navigate(page, 'Data');
+  await submit(page, 'Save baseline', { year: '2026', salary: '60000.00', reason: 'Monthly plan' });
+  await submit(page, 'Apply to projected months', { year: '2026', reason: 'Fill missing months' });
+  await navigate(page, 'Income');
+  await viewYear(page, '2026');
+  const forecast = page.locator('article.forecast');
+  await expect(forecast).toContainText('1 month actual + 11 months projected');
+  await expect(forecast).toContainText('$61,346.15');
+  await expect(page.locator('article').filter({ hasText: 'YTD Actual' })).toContainText('$6,346.15');
+  await page.locator('.income-summaries').screenshot({ path: info.outputPath('mixed-year.png') });
 });

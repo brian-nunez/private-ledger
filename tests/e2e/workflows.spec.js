@@ -59,7 +59,9 @@ test('income, historical balances and monthly compounding', async ({ page, vault
   await expect(paycheck).toContainText('$6,346.15');
   await expect(paycheck).toContainText('$3,961.90');
   await expect(panel(page, 'YTD Actual')).toContainText('$6,346.15');
-  await expect(panel(page, 'Est. Full Year')).toContainText('$3,961.90');
+  await expect(panel(page, 'YTD Actual')).toContainText('$3,961.90');
+  await expect(panel(page, 'Year outlook')).toContainText('No projected months');
+  await expect(panel(page, 'Est. Full Year')).toHaveCount(0);
   await expect(panel(page, 'Monthly Income').locator('tbody tr')).toHaveCount(1);
   await expect(panel(page, 'Monthly Income')).toContainText('$6,346.15');
   await expect(panel(page, 'Social Security Wage Cap')).toContainText('No wage cap configured');
@@ -232,4 +234,21 @@ test('long history and account activity fit the screen', async ({ page, vault },
     expect(await activity.locator('.table-scroll').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await activity.screenshot({ path: info.outputPath('activity-' + width + '.png') });
   }
+});
+
+test('a full actual year shows one set of recorded totals', async ({ page, vault }, info) => {
+  const payroll = JSON.parse(await readFile(fixture('pay_stubs'), 'utf8'));
+  const stub = payroll.payload.records[0];
+  payroll.payload.records = Array.from({ length: 12 }, (_, index) => ({
+    ...stub, pay_date: '2025-' + String(index + 1).padStart(2, '0') + '-15',
+    external_id: 'month-' + index,
+  }));
+  await commit(page, upload('payroll.json', JSON.stringify(payroll)));
+  await navigate(page, 'Income');
+  await page.getByLabel('Income year').fill('2025');
+  await click(page, 'View year');
+  await expect(panel(page, 'Year outlook')).toContainText('All 12 months are marked actual');
+  await expect(panel(page, 'YTD Actual')).toContainText('$76,153.80');
+  await expect(panel(page, 'Est. Full Year')).toHaveCount(0);
+  await page.locator('.income-summaries').screenshot({ path: info.outputPath('actual-year.png') });
 });
