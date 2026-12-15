@@ -348,7 +348,7 @@ func (r *Repository) CommitPayStubs(
 			inserted++
 		}
 
-		return markBatchCommittedTx(txCtx, tx, batchID, now)
+		return r.finishPayrollImportTx(txCtx, tx, batchID, now)
 	})
 	if err != nil {
 		return 0, err
@@ -457,7 +457,7 @@ func (r *Repository) rollbackBatchTx(
 		return domain.AuditEvent{}, err
 	}
 
-	if err = deleteBatchRecordsTx(ctx, tx, batchID); err != nil {
+	if err = r.deleteBatchAndSyncPayrollTx(ctx, tx, batchID); err != nil {
 		return domain.AuditEvent{}, err
 	}
 

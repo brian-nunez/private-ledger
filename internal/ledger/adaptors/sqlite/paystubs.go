@@ -160,6 +160,13 @@ func (r *Repository) editPayStubFieldTx(
 		return domain.AuditEvent{}, fmt.Errorf("update pay stub %s: %w", field, err)
 	}
 
+	if field != ledger.PayStubFieldSource &&
+		(current.Status == domain.StubStatusActual || field == ledger.PayStubFieldStatus && newValue == string(domain.StubStatusActual)) {
+		if err = r.syncEditedStubTx(ctx, tx, current, reason); err != nil {
+			return domain.AuditEvent{}, err
+		}
+	}
+
 	return r.insertAuditEventTx(ctx, tx, domain.AuditEvent{
 		ID:         "",
 		EntityType: entityPayStub,
@@ -282,6 +289,12 @@ func (r *Repository) editPayStubAmountsTx(
 		}
 
 		events = append(events, ev)
+	}
+
+	if current.Status == domain.StubStatusActual {
+		if err = r.syncEditedStubTx(ctx, tx, current, reason); err != nil {
+			return nil, err
+		}
 	}
 
 	return events, nil

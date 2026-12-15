@@ -55,6 +55,10 @@ test('income, historical balances and monthly compounding', async ({ page, vault
   const paycheck = panel(page, 'Selected Paycheck');
   await expect(paycheck).toContainText('$6346.15');
   await expect(paycheck).toContainText('$3961.90');
+  await expect(panel(page, 'YTD Actual')).toContainText('$6346.15');
+  await expect(panel(page, 'Est. Full Year')).toContainText('$3961.90');
+  await expect(panel(page, 'Monthly Income').locator('tbody tr')).toHaveCount(1);
+  await expect(panel(page, 'Monthly Income')).toContainText('$6346.15');
   let cents = 5840000n;
   for (let i = 0; i < 12; i++) cents += (cents * 34000n + 6000000n) / 12000000n + 80000n;
   const projections = panel(page, 'Projected Net Worth').locator('.bar-row');
