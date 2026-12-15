@@ -56,8 +56,7 @@ export function table(headers, rows) {
   return outer;
 }
 
-export function pagedRows(rows, render, label) {
-  const size = 50;
+export function pagedRows(rows, render, label, size = 50) {
   if (rows.length <= size) return render(rows);
   const box = element('div');
   const controls = element('nav', '', 'page-controls');

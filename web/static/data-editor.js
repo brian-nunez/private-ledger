@@ -1,3 +1,4 @@
+import { describeCheck, issueLabel } from './verification.js';
 import { grouped, periodStatus } from './format.js';
 import { api, send } from './api.js';
 import { privacy } from './app.js';
@@ -210,9 +211,34 @@ async function transactions(refresh, feedback) {
   ];
 }
 
+function directory(name, rows, headers, render) {
+  const box = element('div', '', 'directory');
+  const search = element('input');
+  search.type = 'search';
+  search.placeholder = 'Search ' + name;
+  search.setAttribute('aria-label', search.placeholder);
+  const results = element('div');
+  const count = element('span');
+  const toolbar = element('div', '', 'directory-tools');
+  toolbar.append(search, count);
+  function update() {
+    const query = search.value.trim().toLowerCase();
+    const filtered = rows.filter(row => row.some(value => value.toLowerCase().includes(query)));
+    count.textContent = grouped(filtered.length) + ' of ' + grouped(rows.length);
+    results.replaceChildren(filtered.length
+      ? pagedRows(filtered, page => table(headers, page.map(render)), name + ' pages', 15)
+      : element('p', query ? 'No matches. Try another search.' : 'No entries yet.', 'empty-state'));
+  }
+  search.addEventListener('input', update);
+  box.append(toolbar, results);
+  update();
+  return box;
+}
+
 function taxonomyPanel(flows, buckets, groups, refresh, feedback) {
-  return panel('Taxonomy', table(['Kind', 'ID', 'Name'],
-    [['Flow type', flows], ['Bucket', buckets], ['Merchant group', groups]].flatMap(([kind, items]) => items.map(item => [kind, item.ID, item.Name]))),
+  const entries = [['Flow type', flows], ['Bucket', buckets], ['Merchant group', groups]]
+    .flatMap(([kind, items]) => items.map(item => [kind, item.ID, item.Name]));
+  return panel('Taxonomy', directory('taxonomy', entries, ['Kind', 'ID', 'Name'], row => row),
   editorForm([
     ['kind', 'Kind', '', [['flow-types', 'Flow type'], ['buckets', 'Bucket'], ['merchant-groups', 'Merchant group']]],
     ['id', 'ID'], ['name', 'Name'], ['bucket', 'Parent bucket ID'],
@@ -267,27 +293,52 @@ async function vault(refresh, feedback) {
   exportLink.download = 'private-ledger.json';
   checks.append(exportLink);
 
+  const outcome = element('div', '', 'verification');
+  outcome.setAttribute('aria-live', 'polite');
+  let revision = 0;
   for (const [path, title] of [['vault/integrity', 'Integrity Check'], ['vault/replay', 'Replay Verify']]) {
     const button = element('button', title, 'ledger-button');
     button.addEventListener('click', async () => {
+      const request = ++revision;
+      button.disabled = true;
+      outcome.textContent = 'Running ' + title + '…';
       try {
         const result = await api(path);
-        feedback.textContent = JSON.stringify(result);
+        if (request === revision) showVerification(outcome, result);
       } catch (error) {
-        feedback.textContent = error.message;
+        if (request === revision) outcome.textContent = title + ' could not finish. ' + error.message;
+      } finally {
+        button.disabled = false;
       }
     });
     checks.append(button);
   }
   return [
-    panel('Vault Operations', checks, editorForm([['destination', 'Backup file path']],
+    panel('Vault Operations', checks, outcome, editorForm([['destination', 'Backup file path']],
       'Create backup', values => send('vault/backup', 'POST', values), refresh, feedback,
       backup => 'Backup created · ' + backup.Path + '\nSHA-256: ' + backup.SHA256 +
         '\nSize: ' + grouped(backup.SizeBytes) + ' bytes · Schema: ' + backup.SchemaVersion)),
-    panel('Import Batches', table(['Batch', 'State', 'Format', 'Action'], batches.map(batch => [
-      batch.ID, batch.State, batch.SourceFormat, batch.State === 'committed' ? rollbackButton(batch.ID, refresh, feedback) : '—',
-    ]))),
+    panel('Import Batches', directory('batches', batches.map(batch => [batch.ID, batch.State, batch.SourceFormat]),
+      ['Batch', 'State', 'Format', 'Action'], ([id, state, format]) => [
+        id, state, format, state === 'committed' ? rollbackButton(id, refresh, feedback) : '—',
+      ])),
   ];
+}
+
+function showVerification(outcome, result) {
+  const { title, summary, groups } = describeCheck(result);
+  outcome.replaceChildren(element('strong', title), element('p', summary.join(' · ')));
+  for (const [name, rows] of groups) {
+    if (!rows.length) continue;
+    const details = element('details');
+    details.append(element('summary', name + ' (' + grouped(rows.length) + ')'),
+      pagedRows(rows, page => {
+        const list = element('ul');
+        for (const issue of page) list.append(element('li', issueLabel(issue)));
+        return list;
+      }, name + ' pages', 15));
+    outcome.append(details);
+  }
 }
 
 function rollbackButton(id, refresh, feedback) {

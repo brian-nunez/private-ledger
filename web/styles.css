@@ -140,3 +140,13 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid 
 
 .income-note { color: var(--subtle); font-size: .875rem; margin: .25rem 0 1rem; line-height: 1.5; }
 .income-summaries .forecast { border-top: .2rem solid var(--accent); background: #fffdf7; }
+
+.directory-tools { display: flex; align-items: center; flex-wrap: wrap; gap: .8rem; margin-bottom: .6rem; }
+.directory-tools span { color: var(--subtle); font-size: .85rem; }
+.directory-tools input { width: min(24rem, 100%); border: 1px solid var(--border); border-radius: .3rem; padding: .55rem; }
+.directory table { white-space: normal; overflow-wrap: anywhere; }
+.directory button { white-space: nowrap; }
+.verification:not(:empty) { background: var(--canvas); border-left: 3px solid var(--accent); padding: .8rem 1rem; line-height: 1.6; overflow-wrap: anywhere; }
+.verification p, .verification li { font-size: .875rem; }
+.verification summary { cursor: pointer; margin-top: .5rem; }
+.verification li { padding: .25rem 0; border-bottom: 1px solid var(--border); }
