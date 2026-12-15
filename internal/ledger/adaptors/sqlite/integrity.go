@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math/big"
 
 	"github.com/brian-nunez/private-ledger/internal/domain"
 	"github.com/brian-nunez/private-ledger/internal/ledger"
@@ -324,19 +325,17 @@ func inspectBatchRow(
 	}
 }
 
-func checkStatementPostImportDrift(
-	ctx context.Context,
-	db *sql.DB,
-	report *ledger.VaultIntegrityReport,
-) error {
-	const query = `
+const statementDriftQuery = `
 SELECT
 	s.id,
 	s.opening_balance_cents,
 	s.closing_balance_cents,
-	COALESCE(SUM(t.amount_cents), 0)
+	COALESCE(SUM(t.amount_cents), 0),
+ CASE WHEN b.source_format = 'json_v1' AND json_valid(CAST(a.raw_bytes AS TEXT))
+ THEN json_extract(CAST(a.raw_bytes AS TEXT), '$.payload.market_change_amount') END
 FROM statements s
 JOIN import_batches b ON b.id = s.batch_id
+LEFT JOIN raw_artifacts a ON a.sha256 = b.artifact_sha256
 LEFT JOIN transactions t ON t.statement_id = s.id
 WHERE b.state = ?
   AND s.opening_balance_cents IS NOT NULL
@@ -344,34 +343,56 @@ WHERE b.state = ?
 GROUP BY s.id, s.opening_balance_cents, s.closing_balance_cents
 ORDER BY s.id`
 
+func checkStatementPostImportDrift(
+	ctx context.Context,
+	db *sql.DB,
+	report *ledger.VaultIntegrityReport,
+) error {
 	return scanIntegrityRows(
 		ctx,
 		db,
 		"statements for drift integrity",
-		query,
+		statementDriftQuery,
 		[]any{string(domain.BatchStateCommitted)},
 		func(s rowScanner) error {
 			var (
-				id      string
-				opening int64
-				closing int64
-				txSum   int64
+				id         string
+				opening    int64
+				closing    int64
+				txSum      int64
+				marketText sql.NullString
 			)
 
-			if err := s.Scan(&id, &opening, &closing, &txSum); err != nil {
+			if err := s.Scan(&id, &opening, &closing, &txSum, &marketText); err != nil {
 				return fmt.Errorf("scan statement row: %w", err)
 			}
 
-			if opening+txSum != closing {
+			var market domain.Money
+
+			if marketText.Valid {
+				parsed, err := domain.ParseMoney(marketText.String)
+				if err != nil {
+					return fmt.Errorf("statement %s market change: %w", id, err)
+				}
+
+				market = parsed
+			}
+
+			expected := big.NewInt(opening)
+			expected.Add(expected, big.NewInt(txSum))
+			expected.Add(expected, big.NewInt(int64(market)))
+
+			if expected.Cmp(big.NewInt(closing)) != 0 {
 				report.Warnings = append(report.Warnings, ledger.IntegrityIssue{
 					Code:       ledger.CodeStatementPostImportDrift,
 					EntityType: "statement",
 					EntityID:   id,
 					Message: fmt.Sprintf(
-						"statement %s opening(%d) + sum(tx)(%d) != closing(%d)",
+						"statement %s opening(%d) + sum(tx)(%d) + market(%d) != closing(%d)",
 						id,
 						opening,
 						txSum,
+						market,
 						closing,
 					),
 				})

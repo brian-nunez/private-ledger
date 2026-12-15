@@ -147,3 +147,49 @@ func TestCompareReplaySnapshotsDivergencesAndMissingRecords(t *testing.T) {
 		t.Fatalf("expected 7 divergences, got %d: %+v", len(report.Divergences), report.Divergences)
 	}
 }
+
+func TestReplayPairsRepeatedDescriptionsAcrossRandomIDs(t *testing.T) {
+	t.Parallel()
+
+	snapshot := func(account string) ingest.ReplaySnapshot {
+		result := ingest.ReplaySnapshot{Accounts: []domain.Account{{ID: account, Name: "Daily"}}}
+		for i, amount := range []domain.Money{-100, -200, -100} {
+			tx := domain.Transaction{
+				ID:                 account + string(rune('a'+i)),
+				AccountID:          account,
+				RawDescription:     "Coffee",
+				Amount:             amount,
+				DisplayDescription: string(rune('A' + i)),
+			}
+			tx.DedupeFingerprint = domain.TransactionFingerprint(
+				account,
+				tx.PostedDate,
+				amount,
+				tx.RawDescription,
+				i/2,
+			)
+			result.Transactions = append(result.Transactions, tx)
+		}
+
+		return result
+	}
+	live, rep := snapshot("live"), snapshot("replayed")
+
+	rep.Transactions[0], rep.Transactions[1], rep.Transactions[2] = rep.Transactions[2], rep.Transactions[0], rep.Transactions[1]
+	if report := ingest.CompareReplaySnapshots(
+		live,
+		rep,
+	); len(report.Divergences) != 0 ||
+		len(report.ExpectedDrift) != 0 {
+		t.Fatalf("reordered rows differ: %+v", report)
+	}
+
+	rep.Transactions[2].Amount--
+	if report := ingest.CompareReplaySnapshots(
+		live,
+		rep,
+	); len(report.Divergences) != 1 ||
+		report.Divergences[0].Field != "amount_cents" {
+		t.Fatalf("real change lost: %+v", report)
+	}
+}

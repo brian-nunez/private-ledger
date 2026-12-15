@@ -263,3 +263,44 @@ func TestRepositoryCheckIntegrityQueryAndClosedErrors(t *testing.T) {
 	// Ensure domain import used if needed.
 	_ = domain.BatchStateCommitted
 }
+
+func TestIntegrityUsesMarketChangeWithoutMaskingDrift(t *testing.T) {
+	t.Parallel()
+	v, repo := openIntegrityRepo(t)
+	seedHealthyCommittedData(t, v.DB())
+	ctx := t.Context()
+
+	for _, tc := range []struct {
+		change   string
+		closing  int
+		warnings int
+	}{
+		{"10.01", 10001, 0}, {"-10.01", 7999, 0}, {"10.01", 10000, 1}, {"bad", 9000, 0},
+	} {
+		raw := []byte(`{"payload":{"market_change_amount":"` + tc.change + `"}}`)
+
+		hash := domain.SHA256Hex(raw)
+		if _, err := v.DB().
+			ExecContext(ctx, `INSERT OR IGNORE INTO raw_artifacts (sha256,source_format,schema_version,original_filename,raw_bytes,created_at) VALUES (?,'json_v1',1,'market.json',?,'2026-01-01T00:00:00Z')`, hash, raw); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := v.DB().
+			ExecContext(ctx, `UPDATE import_batches SET source_format='json_v1',artifact_sha256=?1; UPDATE statements SET closing_balance_cents=?2`, hash, tc.closing); err != nil {
+			t.Fatal(err)
+		}
+
+		report, err := repo.CheckIntegrity(ctx)
+		if tc.change == "bad" {
+			if err == nil {
+				t.Fatal("accepted corrupt market change")
+			}
+
+			continue
+		}
+
+		if err != nil || !report.Healthy || len(report.Warnings) != tc.warnings {
+			t.Fatalf("market case %+v: %+v %v", tc, report, err)
+		}
+	}
+}
