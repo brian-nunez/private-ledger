@@ -153,6 +153,13 @@ jobs:
           curl -fsS "$api/transactions" | cmp - "$RUNNER_TEMP/before.json"
           curl -fsS "$api/vault/integrity" | jq -e '.data.Healthy == true and .data.Errors == []'
 
+      - name: Exercise browser workflows in disposable Compose projects
+        working-directory: tests/e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium --only-shell
+          npm test
+
       - name: Remove the isolated test stack
         if: always()
         run: docker compose down --volumes

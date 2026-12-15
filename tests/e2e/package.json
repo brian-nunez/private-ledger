@@ -1,0 +1,11 @@
+{
+  "name": "private-ledger-browser-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test --workers=1 --timeout=180000"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0"
+  }
+}
