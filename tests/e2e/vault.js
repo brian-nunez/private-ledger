@@ -29,8 +29,10 @@ export const test = base.extend({
     monitor(page);
     try {
       start('--build');
-      const address = compose('port', 'ledger', '8420');
-      expect(address).toMatch(/^127\.0\.0\.1:\d+$/);
+      const container = compose('ps', '-q', 'ledger');
+      expect(container).toMatch(/^[a-f0-9]{12,64}$/);
+      const address = execFileSync('docker', ['port', container, '8420/tcp'], { encoding: 'utf8' }).trim();
+      expect(address).toMatch(/^127\.0\.0\.1:[1-9]\d*$/);
       port = address.split(':')[1];
       const url = 'http://' + address;
       await page.goto(url);
