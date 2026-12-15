@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 
@@ -164,6 +165,47 @@ func buildExpectedAuditIndex(events []domain.AuditEvent) map[auditFieldKey]domai
 	return idx
 }
 
+// Database IDs are random on replay. Reconstruct each source occurrence
+// from the fingerprint before assigning slots within a date and description.
+func orderedReplayTransactions(txs []domain.Transaction) []domain.Transaction {
+	type group struct {
+		account, date, description string
+		amount                     domain.Money
+	}
+
+	counts := make(map[group]int)
+
+	ranks := make(map[string]int, len(txs))
+	for _, tx := range txs {
+		key := group{
+			tx.AccountID,
+			tx.PostedDate.String(),
+			domain.NormalizeText(tx.RawDescription),
+			tx.Amount,
+		}
+		index := counts[key]
+		counts[key]++
+		fp := domain.TransactionFingerprint(
+			tx.AccountID,
+			tx.PostedDate,
+			tx.Amount,
+			tx.RawDescription,
+			index,
+		)
+		ranks[fp] = index
+	}
+
+	ordered := slices.Clone(txs)
+	slices.SortFunc(ordered, func(a, b domain.Transaction) int {
+		return cmp.Or(
+			cmp.Compare(a.Amount, b.Amount),
+			cmp.Compare(ranks[a.DedupeFingerprint], ranks[b.DedupeFingerprint]),
+		)
+	})
+
+	return ordered
+}
+
 func buildTransactionReplayKeys(
 	txs []domain.Transaction,
 	accts []domain.Account,
@@ -176,7 +218,7 @@ func buildTransactionReplayKeys(
 	keys := make(map[string]string, len(txs))
 	seen := make(map[string]int, len(txs))
 
-	for _, tx := range txs {
+	for _, tx := range orderedReplayTransactions(txs) {
 		acctKey, ok := acctKeyByID[tx.AccountID]
 		if !ok {
 			keys[tx.ID] = tx.DedupeFingerprint
