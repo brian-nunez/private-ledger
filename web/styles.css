@@ -112,3 +112,28 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid 
 @media (max-width: 1000px) {
   .income-summaries { grid-template-columns: minmax(0, 1fr); }
 }
+
+.full-panel { grid-column: 1 / -1; }
+.history-readout, .history-axis { display: flex; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+.history-readout .amount { font-size: 1.15rem; font-weight: 600; }
+.history-axis, .activity-cell small { color: var(--subtle); font-size: .8rem; }
+.history-plot { position: relative; height: 11rem; margin: .5rem .35rem; background: repeating-linear-gradient(var(--border) 0 1px, transparent 1px 25%); border-bottom: 1px solid var(--border); }
+.history-plot svg, .history-plot input { position: absolute; inset: 0; width: 100%; height: 100%; }
+.history-plot input { opacity: 0; cursor: crosshair; }
+.history-plot:focus-within { outline: 2px solid var(--accent); outline-offset: 4px; }
+.history-marker { position: absolute; width: .8rem; height: .8rem; border-radius: 50%; border: 2px solid white; background: var(--ink); box-shadow: 0 0 0 1px var(--ink); transform: translate(-50%,-50%); }
+.account-activity table { table-layout: fixed; white-space: normal; overflow-wrap: anywhere; }
+.account-activity :is(td, th):first-child { width: 17%; }
+.account-activity :is(td, th):nth-child(2) { width: 38%; }
+.account-activity :is(td, th):last-child { text-align: right; }
+.activity-cell small { display: block; margin-top: .2rem; }
+@media (max-width: 760px) {
+  .account-activity thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .account-activity :is(table,tbody) { display: block; }
+  .account-activity tbody tr { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--border); padding: .6rem 0; }
+  .account-activity tbody tr td:nth-child(n) { width: auto; border: 0; padding: .25rem; }
+  .account-activity td:nth-child(2) { grid-row: 1; grid-column: 1 / -1; font-weight: 600; }
+  .account-activity td:nth-child(3) { grid-row: 3; grid-column: 1 / -1; }
+  .account-activity td:last-child small::before { content: 'Balance '; }
+}
+.history-limits { margin-top: .55rem; font-size: .8rem; }
