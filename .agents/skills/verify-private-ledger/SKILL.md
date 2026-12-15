@@ -17,11 +17,18 @@ Use only synthetic inputs. Each case builds the image in a unique Compose
 project, publishes an ephemeral loopback port and removes its own volume
 and image in teardown. Never point these tests at an existing vault.
 
-| Workflow in workflows.spec.js | Evidence |
+| Browser workflow | Evidence |
 | --- | --- |
 | Empty vault | Invalid input and duplicates cannot commit. A mapped CSV survives container replacement and privacy stays enabled. |
 | Income | Snapshot balance, paycheck and independently compounded projection match fixture amounts. |
 | Edits | Saved values, override reset, integrity, replay, backup digest, cancelled and forced rollback are checked through the UI. |
+| Account rates | Correct invalid input, fill November through December and replace December alone. Check both downloaded schedules. |
+| Payroll | Correct a paycheck and apply a baseline. Check both years, monthly pay, bonus and browser history. |
+| Categorization | Create a flow type, bucket, merchant group and prefix rule. Check matching and unrelated purchases. |
+
+The editor cases in `editors.spec.js` reopen the vault in a fresh browser
+session after container replacement. Run them alone with `npm test -- editors`.
+The privacy case in `workflows.spec.js` keeps browser storage across restart.
 
 Inspect the Playwright report and screenshots under `test-results/` before
 rerunning. Unexpected browser errors fail the suite. After an interrupted
