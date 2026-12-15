@@ -10,12 +10,31 @@ export async function renderIncome(root, year = new Date().getFullYear(), showEr
   ]);
   const summaries = element('div', '', 'income-summaries');
   summaries.append(
-    panel('YTD Actual', incomeTotals(income.YTDActual)),
-    panel('Est. Full Year', incomeTotals(income.EstFullYear)),
+    ...incomePanels(income, periods, year),
     paycheckPanel(stubs),
   );
   root.replaceChildren(yearPicker(root, year, showError), summaries, capPanel(income.OASDICapStatus), monthlyPanel(periods, stubs, year),
     panel('Projected Net Worth', barChart(projections.map(row => ({ label: String(row.EndYear), value: row.Total })))));
+}
+
+function incomePanels(income, periods, year) {
+  const actual = periods.filter(row => row.Status === 'actual').length;
+  const projected = periods.filter(row => row.Status === 'projected').length;
+  const count = n => n + (n === 1 ? ' month' : ' months');
+  const note = text => element('p', text, 'income-note');
+  const recorded = panel('YTD Actual', note(year + ' · ' + count(actual) + ' marked actual'),
+    actual ? incomeTotals(income.YTDActual) : element('p', 'No actual income recorded.', 'empty-state'));
+  if (!projected) {
+    const reason = actual === 12
+      ? 'All 12 months are marked actual. No projections were added. Check Monthly Income for any missing pay stubs.'
+      : 'No projected months. Apply an income baseline in Data to estimate the remaining months.';
+    return [recorded, panel('Year outlook', note(reason))];
+  }
+  const title = actual + projected === 12 ? 'Est. Full Year' : 'Partial estimate';
+  const estimate = panel(title, note(count(actual) + ' actual + ' + count(projected) + ' projected'),
+    incomeTotals(income.EstFullYear));
+  estimate.classList.add('forecast');
+  return [recorded, estimate];
 }
 
 function yearPicker(root, year, showError) {

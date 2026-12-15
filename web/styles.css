@@ -137,3 +137,6 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid 
   .account-activity td:last-child small::before { content: 'Balance '; }
 }
 .history-limits { margin-top: .55rem; font-size: .8rem; }
+
+.income-note { color: var(--subtle); font-size: .875rem; margin: .25rem 0 1rem; line-height: 1.5; }
+.income-summaries .forecast { border-top: .2rem solid var(--accent); background: #fffdf7; }
