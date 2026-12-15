@@ -4,6 +4,8 @@ PrivateLedger is a local-first personal finance application centered around fina
 
 ## Run with Docker
 
+See the [operations guide](docs/operations.md) for staged imports, agent commands, verified backups, offline restore and upgrades.
+
 From the repository root, run the following command with Docker Compose.
 
 ```sh
