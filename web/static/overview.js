@@ -1,6 +1,6 @@
 import { api } from './api.js';
 import { assetMix, barChart } from './charts.js';
-import { element, lines, money, panel, percent, table } from './ui.js';
+import { element, lines, money, pagedRows, panel, percent, table } from './ui.js';
 
 const groupLabels = { cash: 'Cash', brokerage: 'Brokerage', retirement: 'Retirement & HSA' };
 const taxLabels = { taxable: 'Taxable', tax_deferred: 'Tax Deferred', tax_free: 'Tax Free' };
@@ -24,9 +24,9 @@ export async function renderOverview(root, showError) {
     try {
       const transactions = await api('transactions?' + new URLSearchParams(params));
       if (request !== activeRequest) return;
-      activity.replaceChildren(table(
+      const content = pagedRows(transactions, rows => table(
         ['Posted', 'Description', 'Flow type', 'Bucket', 'Amount', 'Running balance', 'Source'],
-        transactions.map(tx => [
+        rows.map(tx => [
           tx.PostedDate,
           tx.DisplayDescription,
           flowNames.get(tx.FlowTypeID),
@@ -35,7 +35,13 @@ export async function renderOverview(root, showError) {
           money(tx.RunningBalance),
           tx.OverriddenFields?.length ? 'Manual override' : 'Imported',
         ]),
-      ));
+      ), 'Activity pages');
+      activity.replaceChildren(content);
+      if (params.account || params.bucket) {
+        const reset = element('button', 'Show all transactions', 'text-button');
+        reset.addEventListener('click', () => filterActivity());
+        activity.prepend(reset);
+      }
     } catch (error) {
       if (request === activeRequest) showError(error);
     }

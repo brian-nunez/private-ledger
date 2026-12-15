@@ -1,3 +1,4 @@
+import { periodStatus } from './format.js';
 import { api } from './api.js';
 import { barChart } from './charts.js';
 import { element, lines, money, panel, percent, table } from './ui.js';
@@ -13,7 +14,7 @@ export async function renderIncome(root, year = new Date().getFullYear(), showEr
     panel('Est. Full Year', incomeTotals(income.EstFullYear)),
     paycheckPanel(stubs),
   );
-  root.replaceChildren(yearPicker(root, year, showError), summaries, capPanel(income.OASDICapStatus), monthlyPanel(periods),
+  root.replaceChildren(yearPicker(root, year, showError), summaries, capPanel(income.OASDICapStatus), monthlyPanel(periods, stubs, year),
     panel('Projected Net Worth', barChart(projections.map(row => ({ label: String(row.EndYear), value: row.Total })))));
 }
 
@@ -82,13 +83,18 @@ function paycheckPanel(stubs) {
 }
 
 function capPanel(cap) {
+  if (!cap.WageCap.cents) {
+    return panel('Social Security Wage Cap',
+      element('p', 'No wage cap configured for this year. Set it in Data under Income baseline.', 'empty-state'));
+  }
   return panel('Social Security Wage Cap', lines([
     ['Wage cap', money(cap.WageCap)], ['YTD taxable wages', money(cap.YTDTaxableWages)],
     ['Remaining', money(cap.RemainingToCap)], ['Status', cap.CapReached ? 'Reached in month ' + cap.CapHitMonth : 'Not reached'],
   ]));
 }
 
-function monthlyPanel(periods) {
+function monthlyPanel(periods, stubs, year) {
+  const status = periodStatus(stubs, year);
   return panel('Monthly Income', table(['Month', 'Status', 'Pay', 'Bonus', 'Passive'],
-    periods.map(period => [String(period.Month), period.Status, money(period.Pay), money(period.Bonus), money(period.Passive)])));
+    periods.map(period => [String(period.Month), status(period), money(period.Pay), money(period.Bonus), money(period.Passive)])));
 }

@@ -1,3 +1,4 @@
+import { vaultStatus } from './format.js';
 import { api } from './api.js';
 import { createPrivacy } from './privacy.js';
 import { renderOverview } from './overview.js';
@@ -20,10 +21,7 @@ export function showError(error) {
 export async function refreshHealth() {
   try {
     const health = await api('vault/integrity');
-    healthBadge.dataset.state = health.Healthy ? 'healthy' : 'unhealthy';
-    healthBadge.textContent = health.Healthy
-      ? 'Vault healthy'
-      : 'Vault unhealthy · ' + (health.Errors?.length ?? 0) + ' errors';
+    [healthBadge.dataset.state, healthBadge.textContent] = vaultStatus(health);
     errorBox.hidden = true;
   } catch (error) {
     healthBadge.dataset.state = 'unhealthy';

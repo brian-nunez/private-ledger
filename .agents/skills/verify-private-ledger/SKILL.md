@@ -20,7 +20,9 @@ and image in teardown. Never point these tests at an existing vault.
 | Browser workflow | Evidence |
 | --- | --- |
 | Empty vault | Invalid input and duplicates cannot commit. A mapped CSV survives container replacement and privacy stays enabled. |
-| Income | Snapshot balance, paycheck and independently compounded projection match fixture amounts. |
+| Income | Check grouped currency, payroll totals and projections. A long paycheck label stays within the panel at desktop and mobile widths. |
+| Large history | Verify 50-row pages, first and last records, account filters, privacy and bounded editor options with 8,257 purchases. |
+| Market changes | Reconcile a statement with market movement and replay same-day purchases three times after a restart. |
 | Edits | Saved values, override reset, integrity, replay, backup digest, cancelled and forced rollback are checked through the UI. |
 | Account rates | Correct invalid input, fill November through December and replace December alone. Check both downloaded schedules. |
 | Payroll | Correct a paycheck and apply a baseline. Check both years, monthly pay, bonus and browser history. |

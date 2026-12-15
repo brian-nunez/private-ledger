@@ -1,6 +1,7 @@
+import { grouped, periodStatus } from './format.js';
 import { api, send } from './api.js';
 import { privacy } from './app.js';
-import { element, lines, money, panel, percent, table } from './ui.js';
+import { element, lines, money, pagedRows, panel, percent, table } from './ui.js';
 
 const currentYear = () => new Date().getFullYear();
 
@@ -120,11 +121,12 @@ function overrideControls(resource, records, refresh, feedback) {
 
 async function payroll(refresh, feedback) {
   const [stubs, periods] = await Promise.all([api('pay-stubs'), api('income/periods?year=' + currentYear())]);
+  const status = periodStatus(stubs, currentYear());
   const forms = [
     panel('Paycheck amounts', payAmountEditor(stubs, refresh, feedback), overrideControls('pay-stubs', stubs, refresh, feedback)),
     panel('Income baseline', baselineEditor(refresh, feedback)),
     panel('Monthly income periods', table(['Month', 'Status', 'Pay', 'Bonus', 'Social Security'],
-      periods.map(row => [String(row.Month), row.Status, money(row.Pay), money(row.Bonus), money(row.SS)])),
+      periods.map(row => [String(row.Month), status(row), money(row.Pay), money(row.Bonus), money(row.SS)])),
       editorForm([
         ['year', 'Year', String(currentYear())], ['month', 'Month', '1'],
         ['field', 'Field', '', [['pay_cents', 'Pay'], ['bonus_cents', 'Bonus'], ['passive_cents', 'Passive']]],
@@ -199,10 +201,10 @@ async function transactions(refresh, feedback) {
     api('taxonomy/merchant-groups'), api('rules'),
   ]);
   return [
-    panel('Transactions', editField('transactions', txs, [
+    panel('Transactions', pagedRows(txs, rows => editField('transactions', rows, [
       ['display_description', 'Description'], ['flow_type_id', 'Flow type ID'],
       ['bucket_id', 'Bucket ID'], ['merchant_group_id', 'Merchant group ID'],
-    ], refresh, feedback), overrideControls('transactions', txs, refresh, feedback)),
+    ], refresh, feedback), 'Transaction editor pages'), overrideControls('transactions', txs, refresh, feedback)),
     taxonomyPanel(flows, buckets, groups, refresh, feedback),
     rulesPanel(rules, refresh, feedback),
   ];
@@ -225,7 +227,7 @@ function taxonomyPanel(flows, buckets, groups, refresh, feedback) {
 }
 
 function rulesPanel(rules, refresh, feedback) {
-  return panel('Categorization Rules', table(['ID', 'Priority', 'Pattern'], rules.map(rule => [rule.ID, String(rule.Priority), rule.Pattern])),
+  return panel('Categorization Rules', table(['ID', 'Priority', 'Pattern'], rules.map(rule => [rule.ID, grouped(rule.Priority), rule.Pattern])),
     editorForm([
       ['id', 'Rule ID'], ['priority', 'Priority', '100'], ['pattern', 'Pattern'],
       ['match', 'Match mode', '', [['contains', 'Contains'], ['exact', 'Exact'], ['prefix', 'Prefix']]],
@@ -281,7 +283,7 @@ async function vault(refresh, feedback) {
     panel('Vault Operations', checks, editorForm([['destination', 'Backup file path']],
       'Create backup', values => send('vault/backup', 'POST', values), refresh, feedback,
       backup => 'Backup created · ' + backup.Path + '\nSHA-256: ' + backup.SHA256 +
-        '\nSize: ' + backup.SizeBytes + ' bytes · Schema: ' + backup.SchemaVersion)),
+        '\nSize: ' + grouped(backup.SizeBytes) + ' bytes · Schema: ' + backup.SchemaVersion)),
     panel('Import Batches', table(['Batch', 'State', 'Format', 'Action'], batches.map(batch => [
       batch.ID, batch.State, batch.SourceFormat, batch.State === 'committed' ? rollbackButton(batch.ID, refresh, feedback) : '—',
     ]))),

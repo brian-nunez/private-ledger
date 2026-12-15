@@ -1,3 +1,4 @@
+import { grouped } from './format.js';
 import { createImportFlow, encodeBytes } from './import-flow.js';
 import { element, lines, money, table } from './ui.js';
 
@@ -60,7 +61,7 @@ export function mountImportDialog(root, onCommitted) {
     mapping.input.disabled = true;
     try {
       const result = await flow.commit();
-      status.textContent = 'Committed batch ' + result.Batch.ID + ' · ' + result.RecordsApplied + ' records applied';
+      status.textContent = 'Committed batch ' + result.Batch.ID + ' · ' + grouped(result.RecordsApplied) + ' records applied';
       output.replaceChildren();
       onCommitted();
     } catch (error) {
@@ -101,9 +102,9 @@ async function readImportFiles(file, profileFile) {
 function renderDiff(diff) {
   const details = element('section');
   details.append(lines([
-    ['New records', String(diff.ToAdd)],
-    ['Duplicates', String(diff.Duplicates)],
-    ['Conflicts', String(diff.Conflicts)],
+    ['New records', grouped(diff.ToAdd)],
+    ['Duplicates', grouped(diff.Duplicates)],
+    ['Conflicts', grouped(diff.Conflicts)],
   ]));
   const messages = element('ul', '', 'preview-messages');
   for (const issue of [...(diff.Report?.Errors ?? []), ...(diff.Report?.Warnings ?? [])]) {
