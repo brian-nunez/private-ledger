@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { assetMix, barChart } from './charts.js';
+import { assetMix, barChart, historyChart } from './charts.js';
 import { element, lines, money, pagedRows, panel, percent, table } from './ui.js';
 
 const groupLabels = { cash: 'Cash', brokerage: 'Brokerage', retirement: 'Retirement & HSA' };
@@ -16,6 +16,8 @@ export async function renderOverview(root, showError) {
   const accountNames = new Map(accounts.map(account => [account.ID, account.Name]));
   const flowNames = new Map(types.map(type => [type.ID, type.Name]));
   const bucketNames = new Map(buckets.map(bucket => [bucket.ID, bucket.Name]));
+  const accountLabels = new Map(accounts.map(a => [a.ID,
+    [a.Institution, a.Name, a.MaskLast4 && '••••' + a.MaskLast4].filter(Boolean).join(' · ')]));
   const activity = element('div', '', 'account-activity');
   let activeRequest = 0;
 
@@ -25,15 +27,12 @@ export async function renderOverview(root, showError) {
       const transactions = await api('transactions?' + new URLSearchParams(params));
       if (request !== activeRequest) return;
       const content = pagedRows(transactions, rows => table(
-        ['Posted', 'Description', 'Flow type', 'Bucket', 'Amount', 'Running balance', 'Source'],
+        ['Posted', 'Description / Account', 'Bucket / Flow', 'Amount / Balance'],
         rows.map(tx => [
-          tx.PostedDate,
-          tx.DisplayDescription,
-          flowNames.get(tx.FlowTypeID),
-          bucketNames.get(tx.BucketID),
-          money(tx.Amount),
-          money(tx.RunningBalance),
-          tx.OverriddenFields?.length ? 'Manual override' : 'Imported',
+          pair(tx.PostedDate, tx.OverriddenFields?.length ? 'Manual override' : 'Imported'),
+          pair(tx.DisplayDescription, accountLabels.get(tx.AccountID) ?? 'Unknown account'),
+          pair(bucketNames.get(tx.BucketID) ?? 'Uncategorized', flowNames.get(tx.FlowTypeID) ?? '—'),
+          pair(money(tx.Amount), money(tx.RunningBalance)),
         ]),
       ), 'Activity pages');
       activity.replaceChildren(content);
@@ -47,6 +46,8 @@ export async function renderOverview(root, showError) {
     }
   }
 
+  const cashFlow = cashFlowPanel(flow.Months);
+  if (!flow.ContributionCapProgress.length) cashFlow.classList.add('full-panel');
   const overviewBody = [
     hero(overview),
     historyPanel(overview.NetWorthHistory, showError),
@@ -55,14 +56,22 @@ export async function renderOverview(root, showError) {
     returnsPanel(overview.ContributionsVsGrowth, accounts),
     growthPanel(overview.ContributionsVsGrowth, accountNames),
     cashPanel(overview.Cash),
-    capsPanel(flow.ContributionCapProgress),
-    cashFlowPanel(flow.Months),
+    ...(flow.ContributionCapProgress.length ? [capsPanel(flow.ContributionCapProgress)] : []),
+    cashFlow,
     spendingPanel(flow.Months.at(-1), bucketNames, filterActivity),
     accountPanel(accounts, filterActivity),
     panel('Account Activity', activity),
   ];
   root.replaceChildren(...overviewBody);
   await filterActivity();
+}
+
+function pair(primary, secondary) {
+  const box = element('div', '', 'activity-cell');
+  const detail = element('small');
+  detail.append(secondary);
+  box.append(primary, detail);
+  return box;
 }
 
 function hero(overview) {
@@ -80,7 +89,7 @@ function hero(overview) {
 function historyPanel(initial, showError) {
   const controls = element('div', '', 'range-controls');
   const chart = element('div');
-  const render = values => chart.replaceChildren(barChart(values.map(point => ({ label: monthLabel(point), value: point.Total }))));
+  const render = values => chart.replaceChildren(historyChart(values.map(point => ({ label: monthLabel(point), value: point.Total }))));
   render(initial);
   let request = 0;
 

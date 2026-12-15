@@ -48,7 +48,7 @@ test('empty vault, invalid JSON, CSV mapping, duplicate and restart', async ({ p
 
 test('income, historical balances and monthly compounding', async ({ page, vault }, info) => {
   await commit(page, fixture('account_snapshot'));
-  await expect(panel(page, 'Net Worth History').locator('.bar-row').last()).toContainText('$58,400.00');
+  await expect(panel(page, 'Net Worth History').locator('.history-readout')).toContainText('$58,400.00');
   const payroll = JSON.parse(await readFile(fixture('pay_stubs'), 'utf8'));
   payroll.payload.records[0].source = 'Example Corporation · Long Payroll Department Name · Biweekly Paycheck';
   await commit(page, upload('pay.json', JSON.stringify(payroll)));
@@ -198,5 +198,38 @@ test('market changes reconcile and repeated descriptions replay consistently', a
     await click(page, 'Replay Verify');
     expect((await (await response).json()).data.Clean).toBe(true);
     await expect(status).toContainText('"Clean":true');
+  }
+});
+
+test('long history and account activity fit the screen', async ({ page, vault }, info) => {
+  const snapshot = JSON.parse(await readFile(fixture('account_snapshot'), 'utf8'));
+  snapshot.payload.as_of_date = '2018-07-31';
+  await commit(page, upload('start.json', JSON.stringify(snapshot)));
+  const statement = JSON.parse(await readFile(fixture('statement'), 'utf8'));
+  statement.payload.transactions[0].description = 'Merchant-' + 'A'.repeat(160);
+  await commit(page, upload('checking.json', JSON.stringify(statement)));
+  const history = panel(page, 'Net Worth History');
+  await click(page, 'All');
+  await expect(history.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+  const slider = history.getByRole('slider');
+  await expect(slider).toHaveAttribute('max', '100');
+  expect(await history.evaluate(node => node.offsetHeight)).toBeLessThan(500);
+  await slider.press('Home');
+  await expect(history).toContainText('2018-07');
+  await expect(history).toContainText('$58,400.00');
+  await page.locator('#privacy').click();
+  await slider.press('End');
+  await expect(history).toContainText('2026-11');
+  await expect(history).not.toContainText('$');
+  await page.locator('#privacy').click();
+  await expect(panel(page, 'Annual Contribution Caps')).toHaveCount(0);
+  await history.screenshot({ path: info.outputPath('history.png') });
+  const activity = page.locator('.account-activity');
+  await expect(activity).toContainText('High Yield Checking');
+  await expect(activity).toContainText('7710');
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await activity.locator('.table-scroll').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await activity.screenshot({ path: info.outputPath('activity-' + width + '.png') });
   }
 });

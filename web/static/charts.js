@@ -1,5 +1,5 @@
 import { element, money, percent } from './ui.js';
-import { relativeWidths } from './chart-geometry.js';
+import { historyPoints, relativeWidths } from './chart-geometry.js';
 
 export function barChart(series) {
   if (!series.length) return element('p', 'No history yet.', 'empty-state');
@@ -55,4 +55,60 @@ function chartTooltip(relative, value) {
   tooltip.setAttribute('aria-hidden', 'true');
   tooltip.append(element('span', relative), money(value));
   return tooltip;
+}
+
+function svgNode(tag, attributes) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+  return node;
+}
+
+export function historyChart(series) {
+  if (!series.length) return element('p', 'No history yet.', 'empty-state');
+  const chart = element('div', '', 'history');
+  const readout = element('div', '', 'history-readout');
+  const plot = element('div', '', 'history-plot');
+  const points = historyPoints(series.map(row => row.value.cents));
+  const line = svgNode('svg', { viewBox: '0 0 600 180', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
+  line.append(svgNode('polyline', {
+    points: points.map(p => p.x + ',' + p.y).join(' '),
+    fill: 'none', stroke: 'currentColor', 'stroke-width': 2.5, 'vector-effect': 'non-scaling-stroke',
+  }));
+  const marker = element('span', '', 'history-marker');
+  const slider = element('input');
+  slider.type = 'range';
+  slider.min = '0';
+  slider.max = String(series.length - 1);
+  slider.setAttribute('aria-label', 'Net worth month');
+  slider.setAttribute('aria-describedby', 'history-value');
+  readout.id = 'history-value';
+  function select(index) {
+    const row = series[index];
+    slider.value = String(index);
+    slider.setAttribute('aria-valuetext', row.label);
+    readout.replaceChildren(element('span', row.label), money(row.value));
+    marker.style.left = points[index].x / 6 + '%';
+    marker.style.top = points[index].y / 1.8 + '%';
+  }
+  select(series.length - 1);
+  plot.append(line, marker);
+  chart.append(readout, plot);
+  if (series.length > 1) {
+    const axis = element('div', '', 'history-axis');
+    axis.append(element('span', series[0].label), element('span', series.at(-1).label));
+    slider.addEventListener('input', () => select(slider.valueAsNumber));
+    plot.addEventListener('pointermove', event => {
+      if (event.pointerType !== 'mouse' || event.buttons) return;
+      const box = plot.getBoundingClientRect();
+      const fraction = Math.max(0, Math.min(1, (event.clientX - box.left) / box.width));
+      select(Math.round(fraction * (series.length - 1)));
+    });
+    plot.append(slider);
+    const limits = element('div', '', 'history-limits');
+    const low = series.reduce((a, b) => a.value.cents <= b.value.cents ? a : b);
+    const high = series.reduce((a, b) => a.value.cents >= b.value.cents ? a : b);
+    limits.append('Low ', money(low.value), ' · High ', money(high.value));
+    chart.append(axis, limits);
+  }
+  return chart;
 }
