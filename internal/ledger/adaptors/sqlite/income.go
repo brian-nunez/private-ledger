@@ -750,6 +750,27 @@ func (r *Repository) syncMonthlyPeriodFromPayStubsTx(
 	year, month int,
 	reason string,
 ) ([]domain.AuditEvent, error) {
+	return r.syncPayrollTx(
+		ctx,
+		tx,
+		year,
+		month,
+		payrollChange{source: domain.AuditSourceManual, batchID: "", reason: reason},
+	)
+}
+
+type payrollChange struct {
+	source  domain.AuditSource
+	batchID string
+	reason  string
+}
+
+func (r *Repository) syncPayrollTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	year, month int,
+	change payrollChange,
+) ([]domain.AuditEvent, error) {
 	sums, err := aggregateActualPayStubsTx(ctx, tx, year, month)
 	if err != nil {
 		return nil, err
@@ -766,6 +787,11 @@ func (r *Repository) syncMonthlyPeriodFromPayStubsTx(
 
 	synced := applyPayStubSums(existing, sums)
 
+	synced.Status = domain.IncomePeriodStatusActual
+	if sums.actualCount == 0 {
+		synced.Status = domain.IncomePeriodStatusProjected
+	}
+
 	if upErr := upsertMonthlyIncomePeriodTx(ctx, tx, synced); upErr != nil {
 		return nil, upErr
 	}
@@ -777,9 +803,9 @@ func (r *Repository) syncMonthlyPeriodFromPayStubsTx(
 		FieldName:  "pay_stub_sync",
 		OldValue:   formatMonthlySummary(existing),
 		NewValue:   formatMonthlySummary(synced),
-		Reason:     reason,
-		Source:     domain.AuditSourceManual,
-		BatchID:    "",
+		Reason:     change.reason,
+		Source:     change.source,
+		BatchID:    change.batchID,
 		CreatedAt:  nowUTC(),
 	})
 	if err != nil {
@@ -790,6 +816,7 @@ func (r *Repository) syncMonthlyPeriodFromPayStubsTx(
 }
 
 type payStubMonthAggregate struct {
+	actualCount    int
 	paychecksCount int
 	pay            domain.Money
 	bonus          domain.Money
@@ -807,7 +834,7 @@ func aggregateActualPayStubsTx(
 	year, month int,
 ) (payStubMonthAggregate, error) {
 	const query = `
-SELECT
+SELECT COUNT(*),
     COALESCE(SUM(CASE WHEN stub_type = 'paycheck' THEN 1 ELSE 0 END), 0),
     COALESCE(SUM(CASE WHEN stub_type = 'paycheck' THEN gross_cents ELSE 0 END), 0),
     COALESCE(SUM(CASE WHEN stub_type = 'bonus' THEN gross_cents ELSE 0 END), 0),
@@ -828,6 +855,7 @@ WHERE substr(pay_date, 1, 4) = ? AND substr(pay_date, 6, 2) = ? AND status = 'ac
 		fmt.Sprintf("%04d", year),
 		fmt.Sprintf("%02d", month),
 	).Scan(
+		&agg.actualCount,
 		&agg.paychecksCount,
 		&agg.pay,
 		&agg.bonus,

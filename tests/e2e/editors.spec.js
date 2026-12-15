@@ -97,6 +97,7 @@ test('paycheck correction and baseline survive restart and income navigation', a
   const paycheck = page.locator('article').filter({ hasText: 'Selected Paycheck' });
   await expect(paycheck).toContainText('$6446.15');
   await expect(paycheck).toContainText('$4061.90');
+  await expect(page.locator('article').filter({ hasText: 'YTD Actual' })).toContainText('$6446.15');
   await viewYear(page, '2027');
   const months = page.locator('article').filter({ hasText: 'Monthly Income' }).locator('tbody tr');
   await expect(months).toHaveCount(12);
