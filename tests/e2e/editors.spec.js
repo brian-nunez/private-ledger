@@ -3,7 +3,7 @@ import { expect } from '@playwright/test';
 import { test, commit, fixture } from './vault.js';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
-const feedback = page => page.getByRole('region', { name: 'Data' }).getByRole('status');
+const feedback = page => page.getByRole('region', { name: 'Data' }).locator('.editor-status');
 const formFor = (page, label) => page.locator('form').filter({ has: button(page, label) });
 
 async function navigate(page, name) {
@@ -124,6 +124,7 @@ test('taxonomy and categorization rules affect only matching purchases', async (
   ];
   for (const entry of entries) {
     await submit(page, 'Save taxonomy entry', { ...entry, reason: 'Classify coffee' });
+    await page.getByRole('searchbox', { name: 'Search taxonomy' }).fill(entry.name);
     await expect(page.getByRole('cell', { name: entry.name, exact: true })).toBeVisible();
   }
   await submit(page, 'Save rule', {

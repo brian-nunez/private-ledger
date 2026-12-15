@@ -98,7 +98,7 @@ test('edits, override protection, integrity, backup and rollback', async ({ page
   const status = page.getByRole('region', { name: 'Data' }).getByRole('status');
   await click(page, 'Vault Operations');
   await click(page, 'Replay Verify');
-  await expect(status).toContainText('"Clean":true');
+  await expect(page.locator('.verification')).toContainText('Replay matched');
   await click(page, 'Accounts Registry');
   await edit(page, 'name', 'Daily account');
   await click(page, 'Transactions & Taxonomy');
@@ -109,7 +109,7 @@ test('edits, override protection, integrity, backup and rollback', async ({ page
   await edit(page, 'display_description', 'Breakfast');
   await click(page, 'Vault Operations');
   await click(page, 'Integrity Check');
-  await expect(status).toContainText('"Healthy":true');
+  await expect(page.locator('.verification')).toContainText('Integrity check passed');
   await page.getByLabel('Backup file path').fill('/data/test.db');
   await click(page, 'Create backup');
   await expect(status).toContainText('Backup created');
@@ -191,15 +191,14 @@ test('market changes reconcile and repeated descriptions replay consistently', a
   await expect(page.locator('.account-activity tbody tr')).toHaveCount(9);
   await navigate(page, 'Data');
   await click(page, 'Vault Operations');
-  const status = page.getByRole('region', { name: 'Data' }).getByRole('status');
   await click(page, 'Integrity Check');
-  await expect(status).toContainText('"Healthy":true');
-  await expect(status).not.toContainText('statement_post_import_drift');
+  await expect(page.locator('.verification')).toContainText('Integrity check passed');
+  await expect(page.locator('.verification')).toContainText('0 warnings');
   for (let i = 0; i < 3; i++) {
     const response = page.waitForResponse(r => r.url().endsWith('/vault/replay'));
     await click(page, 'Replay Verify');
     expect((await (await response).json()).data.Clean).toBe(true);
-    await expect(status).toContainText('"Clean":true');
+    await expect(page.locator('.verification')).toContainText('Replay matched');
   }
 });
 
@@ -251,4 +250,50 @@ test('a full actual year shows one set of recorded totals', async ({ page, vault
   await expect(panel(page, 'YTD Actual')).toContainText('$76,153.80');
   await expect(panel(page, 'Est. Full Year')).toHaveCount(0);
   await page.locator('.income-summaries').screenshot({ path: info.outputPath('actual-year.png') });
+});
+
+test('find batches and taxonomy entries across pages and review vault checks', async ({ page, vault }, info) => {
+  const payroll = JSON.parse(await readFile(fixture('pay_stubs'), 'utf8'));
+  const api = vault.url + '/api/v1/';
+  for (let i = 1; i <= 17; i++) {
+    payroll.payload.records[0].pay_date = '2026-11-' + String(i).padStart(2, '0');
+    payroll.payload.records[0].external_id = 'pay-' + i;
+    const response = await page.request.post(api + 'import', {
+      data: { filename: 'pay.json', contents: JSON.stringify(payroll) },
+    });
+    expect(response.ok()).toBe(true);
+    const saved = await page.request.put(api + 'taxonomy/buckets', {
+      data: { value: { ID: 'type-' + i, Name: 'Example category ' + i }, reason: 'Fixture' },
+    });
+    expect(saved.ok()).toBe(true);
+  }
+  await navigate(page, 'Data');
+  await click(page, 'Vault Operations');
+  const batches = panel(page, 'Import Batches');
+  const rows = batches.locator('tbody tr');
+  await expect(rows).toHaveCount(15);
+  await batches.getByRole('button', { name: 'Next' }).click();
+  await expect(rows).toHaveCount(2);
+  const id = await rows.last().locator('td').first().innerText();
+  await batches.getByRole('searchbox').fill(id);
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText(id);
+  await expect(rows.getByRole('button', { name: 'Rollback' })).toHaveCount(1);
+  await click(page, 'Integrity Check');
+  await expect(page.locator('.verification')).toContainText('0 errors');
+  await click(page, 'Replay Verify');
+  await expect(page.locator('.verification')).toContainText('17 batches replayed');
+  await expect(page.locator('.verification')).toContainText('Replay matched');
+  await panel(page, 'Vault Operations').screenshot({ path: info.outputPath('verification.png') });
+  await click(page, 'Transactions & Taxonomy');
+  const taxonomy = panel(page, 'Taxonomy');
+  await expect(taxonomy.locator('tbody tr')).toHaveCount(15);
+  await taxonomy.getByRole('button', { name: 'Next' }).click();
+  await taxonomy.getByRole('searchbox').fill('EXAMPLE CATEGORY 17');
+  await expect(taxonomy.locator('tbody tr')).toHaveCount(1);
+  await expect(taxonomy).toContainText('type-17');
+  await taxonomy.getByRole('searchbox').fill('unknown-category');
+  await expect(taxonomy).toContainText('No matches');
+  await taxonomy.getByRole('searchbox').clear();
+  await expect(taxonomy.locator('tbody tr')).toHaveCount(15);
 });

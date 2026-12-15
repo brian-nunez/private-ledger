@@ -26,6 +26,9 @@ and image in teardown. Never point these tests at an existing vault.
 | Edits | Saved values, override reset, integrity, replay, backup digest, cancelled and forced rollback are checked through the UI. |
 | Account rates | Correct invalid input, fill November through December and replace December alone. Check both downloaded schedules. |
 | Payroll | Correct a paycheck and apply a baseline. Check both years, monthly pay, bonus and browser history. |
+| Long histories | Inspect 101 months, select a point and check privacy. Verify account identity and layout at desktop and mobile widths. |
+| Income outlook | Compare projected, mixed and actual years. Verify the full actual year displays recorded totals once. |
+| Data review | Page through batches and taxonomy, filter across pages, clear an empty search and verify integrity and replay summaries. |
 | Categorization | Create a flow type, bucket, merchant group and prefix rule. Check matching and unrelated purchases. |
 
 The editor cases in `editors.spec.js` reopen the vault in a fresh browser
