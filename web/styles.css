@@ -100,3 +100,15 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid 
 }
 .bar-row:is(:hover, :focus-visible) > .chart-tooltip,
 .mix-mark:is(:hover, :focus-visible) > .chart-tooltip { display: flex; }
+
+.health[data-state="warning"] { color: #805510; font-weight: 600; }
+.page-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin-block: .75rem; }
+.page-controls span { margin-right: auto; font-variant-numeric: tabular-nums; }
+.page-controls button:disabled { opacity: .5; cursor: default; }
+.income-summaries select { display: block; width: 100%; margin-block: .4rem; text-overflow: ellipsis; }
+.editor-form label, .editor-form select { max-width: 100%; grid-template-columns: minmax(0, 1fr); }
+.data-panels { grid-template-columns: minmax(0, 1fr); }
+.account-card, .metric-list dt, .bar-row > span:first-child { overflow-wrap: anywhere; }
+@media (max-width: 1000px) {
+  .income-summaries { grid-template-columns: minmax(0, 1fr); }
+}
